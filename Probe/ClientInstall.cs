@@ -1,5 +1,5 @@
-using System.Diagnostics;
-using System.Runtime.InteropServices;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 static class ClientInstall
 {
@@ -20,11 +20,6 @@ static class ClientInstall
             var runtime = Directory.GetDirectories(Path.Combine(game,"bin/dotnet/shared/Microsoft.NETCore.App"),"11.*")
                 .OrderByDescending(p=>Version.Parse(Path.GetFileName(p).Split('-')[0])).FirstOrDefault()
                 ?? throw new DirectoryNotFoundException("The installed s&box .NET 11 runtime was not found.");
-            var sdkRoot = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "../../..", "sdk"));
-            var compiler = Directory.GetDirectories(sdkRoot,"10.*")
-                .OrderByDescending(p=>Version.Parse(Path.GetFileName(p).Split('-')[0]))
-                .Select(p=>Path.Combine(p,"Roslyn/bincore/csc.dll")).FirstOrDefault(File.Exists)
-                ?? throw new FileNotFoundException("Install the .NET 10 SDK.");
             string output = Directory.CreateDirectory(".artifacts/client").FullName;
             const string dll = "package.local.bf3.dll";
             string generated = Path.Combine(output,"LocalIndex.cs");
@@ -40,24 +35,26 @@ static class ClientInstall
                 }
                 writer.WriteLine("}");
             }
-            var start = new ProcessStartInfo("dotnet") { UseShellExecute = false };
-            var options = start.ArgumentList;
-            foreach (var opt in new[] { compiler, "-nologo", "-nostdlib", "-langversion:preview", "-target:library",
-                "-define:BF3_CLIENT", "-optimize+", "-out:"+Path.Combine(output,dll), generated }) options.Add(opt);
+            var references = new List<MetadataReference>();
             foreach (var file in Directory.EnumerateFiles(runtime,"*.dll"))
             {
                 string name = Path.GetFileName(file);
                 if (name.Contains("Native",StringComparison.OrdinalIgnoreCase)) continue;
                 if (name.StartsWith("System.") || name.StartsWith("Microsoft.") || name is "netstandard.dll" or "mscorlib.dll")
-                    options.Add("-r:"+file);
+                    references.Add(MetadataReference.CreateFromFile(file));
             }
             foreach (string name in new[] { "Sandbox.Mounting","Sandbox.System","Sandbox.Graphics","Sandbox.Engine",
                 "Sandbox.Filesystem","Sandbox.Rendering","Sandbox.UI","Sandbox.Layout","Zio" })
-                options.Add("-r:"+Path.Combine(managed,name+".dll"));
-            foreach (var path in Directory.GetFiles("Mount/Code","*.cs")) options.Add(path);
-            using var build = Process.Start(start);
-            build.WaitForExit();
-            if (build.ExitCode != 0) return build.ExitCode;
+                references.Add(MetadataReference.CreateFromFile(Path.Combine(managed,name+".dll")));
+            var options = new CSharpParseOptions(LanguageVersion.Preview, preprocessorSymbols: ["BF3_CLIENT"]);
+            var sources = Directory.GetFiles("Mount/Code","*.cs").Append(generated)
+                .Select(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path), options, path));
+            var build = CSharpCompilation.Create(Path.GetFileNameWithoutExtension(dll), sources, references,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
+            var result = build.Emit(Path.Combine(output,dll));
+            foreach (var diagnostic in result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error))
+                Console.Error.WriteLine(diagnostic);
+            if (!result.Success) return 1;
             string folder = Directory.CreateDirectory(Path.Combine(game,"mounts","BF3")).FullName;
             string destination = Path.Combine(folder,dll);
             File.Copy(Path.Combine(output,dll),destination+".tmp",true);

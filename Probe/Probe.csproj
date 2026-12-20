@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
     <ProjectReference Include="../Mount/Bf3.Index.csproj" />
     <ProjectReference Include="../.deps/Rime/RimeLib.Shader.Frostbite2_0/RimeLib.Shader.Frostbite2_0.csproj" />
   </ItemGroup>

@@ -4,8 +4,8 @@ Browse local Battlefield 3 models, textures and static props in Sandbox and the 
 
 ## Quick start
 
-1. Install Battlefield 3 and s&box through Steam. Close the game before setup. The s&box editor is optional. Install [Git](https://git-scm.com/downloads) and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
-2. Download and unzip this repository, or clone it. Keep the entire project together in a writable folder.
+1. Install Battlefield 3 and s&box through Steam. Close the game before setup. The s&box editor is optional.
+2. Download **sbox-bf3-win-x64.zip** or **sbox-bf3-linux-x64.zip** from [Releases](https://github.com/Powback/sbox-bf3/releases/latest) and extract it. The prebuilt packages include the runtime and indexer. GitHub’s “Source code” downloads require developer tools. Keep the entire project together in a writable folder.
 3. **Windows** — double-click `setup.cmd`. If prompted, enter the folder containing `Data\layout.toc`.
 
    **Linux** — open a terminal in the project folder and run `bash setup.sh`. For a secondary Steam library, run `bash setup.sh "/path/to/steamapps/common/Battlefield 3"`.
@@ -34,7 +34,7 @@ Open **Mount/bf3.sbproj** in the s&box editor and open an editable scene. In the
 
 ## Installation and updates
 
-Setup downloads a pinned revision of [Rime](https://github.com/ModdersLink/Rime), builds the indexer and scans your archives. Allow several minutes. The local client DLL includes the generated metadata for your installation. Keep it local. Rerun setup after game updates.
+Setup scans your archives with [Rime](https://github.com/ModdersLink/Rime/tree/8d441789cf3144add46c09559549f3b2ee309559) and uses the bundled Roslyn compiler to generate a mount for your installed s&box version. Allow several minutes. The local client DLL includes the generated metadata for your installation. Keep it local. Rerun setup after game updates.
 
 To reinstall from existing indexes after a code change, run `dotnet run --project Probe -- install` with an optional s&box directory. To uninstall, close s&box and remove only `mounts/BF3/package.local.bf3.dll` from the game folder.
 
@@ -43,9 +43,11 @@ To reinstall from existing indexes after a code change, run `dotnet run --projec
 - **Missing spawn menu section** — verify the client DLL is installed, restart the game, enable the mount, then reopen the spawn menu. Check the game log for `BF3 registered`.
 - **Empty browser or only text files** — rerun setup from the full project folder, then reopen the mount project. Look for `BF3 registered` in the console.
 - **Missing game** — check the Steam installation. Passing a folder to setup only tells the indexer where to look. The editor still needs Steam to detect app 1238820.
-- **Setup fails during download** — check Git, internet access and NuGet connectivity. Run `dotnet --list-sdks` and confirm a 10.x SDK is installed.
+- **Source setup fails during download** — check Git, internet access and NuGet connectivity. Run `dotnet --list-sdks` and confirm a 10.x SDK is installed.
 
 ## Development
+
+For source builds, install [Git](https://git-scm.com/downloads) and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). The source setup scripts fetch Rime and build the indexer. After setup, run `bash release.sh` with zip installed to package both platforms.
 
 The generated metadata lives under `Mount/Assets/bf3_index/`. Keep it local along with `.deps/` and `.artifacts/`. No background service is needed.
 

@@ -6,10 +6,12 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="Loader.cs;ArchiveCache.cs" />
-    <Compile Include="../Mount/Archive.cs;../Probe/Bindings.cs;../Probe/Catalog.cs;../Probe/Layout.cs;../Probe/ShaderIndex.cs" />
+    <Compile Include="../Mount/Archive.cs;../Probe/Bindings.cs;../Probe/Blueprints.cs;../Probe/Catalog.cs;../Probe/Layout.cs;../Probe/ShaderIndex.cs" />
     <ProjectReference Include="../.deps/Rime/RimeLib.Content.Frostbite2_0/RimeLib.Content.Frostbite2_0.csproj" />
     <ProjectReference Include="../.deps/Rime/RimeLib.Texture.Frostbite2_0/RimeLib.Texture.Frostbite2_0.csproj" />
     <ProjectReference Include="../.deps/Rime/RimeLib.Mesh.Frostbite2_0/RimeLib.Mesh.Frostbite2_0.csproj" />
     <ProjectReference Include="../.deps/Rime/RimeLib.Shader.Frostbite2_0/RimeLib.Shader.Frostbite2_0.csproj" />
+    <ProjectReference Include="../.deps/Rime/RimeLib.Havok.Frostbite2_0/RimeLib.Havok.Frostbite2_0.csproj" />
+    <ProjectReference Include="../.deps/Rime/RimeLib.Terrain.Frostbite2_0/RimeLib.Terrain.Frostbite2_0.csproj" />
   </ItemGroup>
 </Project>

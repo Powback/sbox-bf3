@@ -32,6 +32,21 @@ class Test
 
     static void CheckClient()
     {
+        var bc5 = new byte[16];
+        bc5[0] = bc5[8] = 128;
+        var flat = Bf3.SurfacePixels.Decode(bc5,4,4,"NormalDXN");
+        if (Math.Abs(flat[0]-128)>2 || flat[1]!=128 || flat[2]!=190 || flat[3]!=255)
+            throw new Exception("BC5 flat normal");
+        var bc1 = Bf3.SurfacePixels.Decode(new byte[] { 0,248,0,0,0,0,0,0 },2,1,"DXT1");
+        if (bc1.Length!=8 || bc1[0]!=255 || bc1[1]!=0 || bc1[2]!=0 ||
+            Bf3.SurfacePixels.Mips(2,1,bc1).Last()[0]!=255) throw new Exception("BC1 red mip");
+        var weights = new byte[40];
+        for (int i=0; i<4; i++) weights[i*10+(i%2)] = 255;
+        var blended = Bf3.SurfacePixels.Blend(0,0,1,2,weights,
+            new[] { (1,1,new byte[]{255,0,0,255}), (1,1,new byte[]{0,255,0,255}) },new(){0,1});
+        if (blended[0]!=255 || blended[^3]!=255 || blended[96] is 0 or 255)
+            throw new Exception("Terrain mask blend");
+        Console.WriteLine("PASS BC5 normal, BC1 color, mip chain and mask interpolation");
         var mount = new FixtureMount();
         var enable = typeof(BaseGameMount).GetMethod("MountInternal", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         ((System.Threading.Tasks.Task)enable.Invoke(mount, null)).GetAwaiter().GetResult();
@@ -41,6 +56,69 @@ class Test
         if (!mount.IsMounted || listed.Length == 0 || listed.Length != prefabs.Length ||
             listed.Any(r => mount.GetByPath(r.Path) == null || mount.GetByPath(mount.PrefabModel(r.Path)) == null))
             throw new Exception("Sandbox entity menu filter or preview model lookup failed");
+        foreach (var scene in mount.GetAll(ResourceType.Scene)) Console.WriteLine($"Scene {scene.Path}");
+#if BF3_CLIENT
+        if (mount.GetByPath("mount://bf3/maps/mp_007.scene") != null)
+        {
+            var variations = mount.GetAll(ResourceType.Model).Where(r => r.Path.Contains("/world/variants/")).ToArray();
+            if (variations.Length == 0 || variations.Any(r => mount.GetByPath(r.Path) == null))
+                throw new Exception("Missing world material variations");
+            Console.WriteLine($"PASS {variations.Length} world variation models");
+            var type = typeof(Bf3.Bf3Mount).Assembly.GetType("Bf3.ScannerContext",true);
+            var read = type.GetMethod("Terrain").CreateDelegate<Func<string,string,Action<int,string,float[],int[]>,(float X,float Z,float Step,float[] Heights,byte[] Layers, byte[] Weights)[]>>();
+            string root = Path.GetDirectoryName(Path.GetDirectoryName(Environment.GetEnvironmentVariable("BF3_TOC")));
+            int batches = 0, triangles = 0, roads = 0, trees = 0;
+            var tiles = read(root,"mp_007",(tile,name,v,idx) =>
+            {
+                if (tile < 0 || v.Length % 5 != 0 || v.Any(f => !float.IsFinite(f)) || idx.Any(i => i < 0 || i >= v.Length / 5))
+                    throw new Exception($"Invalid scatter mesh {name}");
+                if (name.StartsWith("road/")) { roads += idx.Length/3; return; }
+                if (name.Contains("billboardtree")) trees += idx.Length/12;
+                batches++; triangles += idx.Length / 3;
+            });
+            if (roads == 0 || trees == 0) throw new Exception("Missing roads or trees");
+            Console.WriteLine($"PASS {roads} road triangles and {trees} distant trees");
+            if (batches == 0 || triangles == 0) throw new Exception("No scatter geometry");
+            Console.WriteLine($"PASS {batches} foliage batches with {triangles} triangles");
+            if (tiles.Length == 0 || tiles.Any(t => t.Step <= 0 || t.Heights.Any(h => !float.IsFinite(h)) ||
+                Math.Sqrt(t.Heights.Length) != Math.Sqrt(t.Layers.Length)+1 || t.Layers.Any(l => l > 9)))
+                throw new Exception("Invalid Caspian Border terrain");
+            var area = tiles.Sum(t => (double)t.Layers.Length*t.Step*t.Step);
+            if (Math.Abs(area - 8192d*8192d) > 1) throw new Exception($"Terrain covers {area} square metres");
+            foreach (var tile in tiles)
+            {
+                for (int i=0; i<tile.Weights.Length; i+=10)
+                {
+                    int total = 0;
+                    for (int k=0;k<10;k++) total += tile.Weights[i+k];
+                    if (total != 255) throw new Exception("Terrain layer weights");
+                }
+                int n = (int)Math.Sqrt(tile.Layers.Length);
+                for (int edge=0;edge<4;edge++)
+                {
+                    var x = tile.X + (edge==1 ? n*tile.Step : 0);
+                    var z = tile.Z + (edge==3 ? n*tile.Step : 0);
+                    float probeX = x + (edge==0 ? -0.25f : edge==1 ? 0.25f : n*tile.Step/2);
+                    float probeZ = z + (edge==2 ? -0.25f : edge==3 ? 0.25f : n*tile.Step/2);
+                    var other = tiles.FirstOrDefault(o => probeX>=o.X && probeZ>=o.Z &&
+                        probeX<o.X+Math.Sqrt(o.Layers.Length)*o.Step && probeZ<o.Z+Math.Sqrt(o.Layers.Length)*o.Step);
+                    if (other.Heights == null || other.Step < tile.Step) continue;
+                    int w = (int)Math.Sqrt(other.Heights.Length);
+                    for (int i=0;i<=n;i++)
+                    {
+                        float u = (x + (edge>=2 ? i*tile.Step : 0) - other.X)/other.Step;
+                        float v = (z + (edge<2 ? i*tile.Step : 0) - other.Z)/other.Step;
+                        int a = (int)v*w+(int)u;
+                        float fraction = edge>=2 ? u-(int)u : v-(int)v;
+                        float h = fraction==0 ? other.Heights[a] : other.Heights[a]*(1-fraction)+other.Heights[a+(edge<2 ? w : 1)]*fraction;
+                        int here = edge<2 ? i*(n+1)+(edge==1?n:0) : (edge==3?n*(n+1):0)+i;
+                        if (Math.Abs(tile.Heights[here]-h)>0.02f) throw new Exception($"Terrain seam at {x},{z} edge {edge}: {tile.Heights[here]} vs {h}");
+                    }
+                }
+            }
+            Console.WriteLine($"PASS {tiles.Length} streaming tree tiles covering {area} square metres");
+        }
+#endif
         Console.WriteLine($"PASS {listed.Length} Sandbox items, all preview paths resolve.");
     }
 

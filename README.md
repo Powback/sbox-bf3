@@ -1,17 +1,26 @@
 # Battlefield 3 mount for s&box
 
-Browse local Battlefield 3 models, textures and static props in Sandbox and the s&box editor. The mount reads your Steam installation on demand. No game files are bundled or exported.
+Spawn Battlefield 3 props and prefabs directly from the Sandbox spawn menu. The mount reads models and textures from your own Steam copy of Battlefield 3.
 
-## Quick start
+## Install in s&box
 
-1. Install Battlefield 3 and s&box through Steam. Close the game before setup. The s&box editor is optional.
-2. Download **sbox-bf3-win-x64.zip** or **sbox-bf3-linux-x64.zip** from [Releases](https://github.com/Powback/sbox-bf3/releases/latest) and extract it. The prebuilt packages include the runtime and indexer. GitHub’s “Source code” downloads require developer tools. Keep the entire project together in a writable folder.
-3. **Windows** — double-click `setup.cmd`. If prompted, enter the folder containing `Data\layout.toc`.
+1. Install **Battlefield 3** and **s&box** through Steam. Close s&box.
+2. Download [**sbox-bf3.zip**](https://github.com/Powback/sbox-bf3/releases/latest/download/sbox-bf3.zip). Windows and Linux with Proton use the same ZIP.
+3. In Steam, right-click **s&box → Manage → Browse local files**. Open the **mounts** folder and extract the ZIP there. Check that the file is at `sbox/mounts/BF3/package.local.bf3.dll`. Replace the old DLL if updating.
+4. Start s&box, enable **Battlefield 3** in **Mounts**, then launch **Sandbox**.
 
-   **Linux** — open a terminal in the project folder and run `bash setup.sh`. For a secondary Steam library, run `bash setup.sh "/path/to/steamapps/common/Battlefield 3"`.
-4. Launch **s&box**, enable **Battlefield 3** in **Mounts**, then start Sandbox. Open the spawn menu (default **Q**) and choose **Entities → Games → Battlefield 3**. Use **Props → Games → Battlefield 3** for standalone models.
+The ZIP contains one DLL. No setup program, manual indexing, editor, Git or .NET SDK is needed.
 
-For nonstandard Steam libraries, pass both installation folders to setup. For example, run `bash setup.sh "/games/Battlefield 3" "/games/sbox"` or `setup.cmd "D:\Games\Battlefield 3" "D:\Games\sbox"`. Use `--editor-only` as the second argument to skip client installation.
+## Spawn menu
+
+Hold **Q** and choose a category.
+
+| Where to look | What you can spawn |
+| --- | --- |
+| **Entities → Games → Battlefield 3** | Static prefabs with previews and box colliders. Try searching for `litter`. |
+| **Props → Games → Battlefield 3** | Standalone models, including character meshes and vehicles. |
+
+**Mounting Battlefield 3** can take a minute on first use. The mount scans archives in the background and caches the index locally. Later launches reuse it until the mount or archive files change. The mount reads model and texture data on demand.
 
 ## Feature support
 
@@ -28,32 +37,20 @@ For nonstandard Steam libraries, pass both installation folders to setup. For ex
 | Maps, audio, effects and destruction | Unsupported | No level conversion, sound playback, particles or destructible objects. |
 | Multiplayer | Untested | Each machine needs its own game installation and matching mount. |
 
-## Editor placement
-
-Open **Mount/bf3.sbproj** in the s&box editor and open an editable scene. In the Asset Browser choose **Battlefield 3 → prefabs**. Drag into the viewport or double-click to place in front of the camera. Try `prefabs/objects/litter_01/litter_01.prefab`.
-
-## Installation and updates
-
-Setup scans your archives with [Rime](https://github.com/ModdersLink/Rime/tree/8d441789cf3144add46c09559549f3b2ee309559) and uses the bundled Roslyn compiler to generate a mount for your installed s&box version. Allow several minutes. The local client DLL includes the generated metadata for your installation. Keep it local. Rerun setup after game updates.
-
-To reinstall from existing indexes after a code change, run `dotnet run --project Probe -- install` with an optional s&box directory. To uninstall, close s&box and remove only `mounts/BF3/package.local.bf3.dll` from the game folder.
-
 ## Troubleshooting
 
-- **Missing spawn menu section** — verify the client DLL is installed, restart the game, enable the mount, then reopen the spawn menu. Check the game log for `BF3 registered`.
-- **Empty browser or only text files** — rerun setup from the full project folder, then reopen the mount project. Look for `BF3 registered` in the console.
-- **Missing game** — check the Steam installation. Passing a folder to setup only tells the indexer where to look. The editor still needs Steam to detect app 1238820.
-- **Source setup fails during download** — check Git, internet access and NuGet connectivity. Run `dotnet --list-sdks` and confirm a 10.x SDK is installed.
+- **Battlefield 3 missing from Mounts** — check for an extra ZIP folder or a duplicate `BF3/BF3` folder, then restart s&box.
+- **Spawn menu empty** — check that Steam detects Battlefield 3 (app 1238820). Open the Battlefield 3 category and wait for indexing to complete. Look for `BF3 registered` in `sbox/logs/sbox.log`.
+- **Rebuild the cache** — close s&box and delete only `%LOCALAPPDATA%\sbox\BF3\archives.cache`. Under Proton this is inside the s&box prefix at `steamapps/compatdata/590830/pfx/drive_c/users/steamuser/AppData/Local/sbox/BF3/`.
+- **Uninstall** — close s&box and remove `mounts/BF3/package.local.bf3.dll`. You can also delete the cache file.
 
-## Development
+## Development and editor tools
 
-For source builds, install [Git](https://git-scm.com/downloads) and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). The source setup scripts fetch Rime and build the indexer. After setup, run `bash release.sh` with zip installed to package both platforms.
+The release uses [Rime](https://github.com/ModdersLink/Rime/tree/8d441789cf3144add46c09559549f3b2ee309559) in memory. It ships no BF3 assets or precomputed asset lists.
 
-The generated metadata lives under `Mount/Assets/bf3_index/`. Keep it local along with `.deps/` and `.artifacts/`. No background service is needed.
+For the optional source editor project, install Git and the .NET 10 SDK. Run `setup.cmd` or `bash setup.sh` from the repository. Pass the Battlefield 3 directory as the first argument for a secondary Steam library. These developer scripts fetch Rime and generate the editor fixture in `Mount/Assets/bf3_index/`. Open `Mount/bf3.sbproj` in the editor and drag or double-click an asset under **Battlefield 3 → prefabs** in an editable scene.
 
-After setup, run `python3 Tests/bindings.py` to check texture assignments. With `BF3_ROOT` set to the installation folder, run `dotnet run --project Tests -- "$BF3_ROOT"` to compare sampled archive reads against Rime. On Linux, `bash Mount/build.sh` compiles the mount against the local editor SDK.
-
-To test the installed DLL on Linux, set `BF3_WINE` to the path of a Wine executable and `WINEPREFIX` to a dedicated test prefix, then run `bash Mount/build.sh --client`. The harness checks that every registered prefab appears in the Sandbox item filter and resolves to a registered preview model.
+To package the client on Linux with Rime checked out under `.deps/Rime`, run `bash release.sh`. Set `SBOX_ROOT` for a custom s&box location. The script compiles against s&box and writes `.artifacts/dist/sbox-bf3.zip`. Set `BF3_WINE` and `WINEPREFIX` to run the registration test under Wine. Use `bash Mount/build.sh --client` to test the installed DLL.
 
 To inspect a single resource in memory, use its exact catalog name.
 

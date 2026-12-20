@@ -22,6 +22,9 @@ class Test
         public static BaseFileSystem Data;
         protected override BaseFileSystem Cache => Data;
         protected override BaseFileSystem CatalogFiles => Data;
+#if BF3_CLIENT
+        protected override string GameRoot => Path.GetDirectoryName(Path.GetDirectoryName(Environment.GetEnvironmentVariable("BF3_TOC")));
+#endif
         public FixtureMount() { IsInstalled = true; }
     }
 

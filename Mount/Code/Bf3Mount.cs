@@ -33,7 +33,9 @@ public class Bf3Mount : BaseGameMount
         }
         IsInstalled = true;
         Log.Info("BF3 detected Steam install and Data/layout.toc.");
+#if !BF3_CLIENT
         _ = PrepareCatalog();
+#endif
     }
 
     async Task PrepareCatalog()
@@ -67,12 +69,19 @@ public class Bf3Mount : BaseGameMount
         source.Log.Info($"BF3 found {total} matching records, showing up to 30.");
     }
 
+#if BF3_CLIENT
+    protected virtual string GameRoot => System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(
+        GameFiles.GetFullPath("Data/layout.toc")));
+#endif
+
     protected override Task Mount(MountContext context)
     {
         try
         {
 #if BF3_CLIENT
-            RegisterCatalog(context, LocalIndex.catalog, LocalIndex.bindings);
+            var root = GameRoot;
+            var index = ArchiveCache.Read(root, message => Log.Info(message));
+            RegisterCatalog(context, index[0], index[1]);
 #else
             var files = CatalogFiles;
             const string bindings = "bf3_index/bindings.txt";
@@ -150,7 +159,7 @@ public class Bf3Mount : BaseGameMount
             loader.Tags.Add("item");
             context.Add(ResourceType.PrefabFile, path, loader);
         }
-        Log.Info($"BF3 registered {colors.Count} color bindings and {props.Count} static prop prefabs.");
+        Log.Info($"BF3 registered {colors.Count} color bindings and {props.Count} static prop prefabs in Q > Entities > Games > Battlefield 3.");
     }
 
     void RegisterCatalog(MountContext context, string text, string bindings)

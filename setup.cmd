@@ -14,13 +14,6 @@ git -C .deps/Rime checkout --detach %REV% || goto failed
 :build
 dotnet build Probe -m:1 || goto failed
 dotnet Probe\bin\Debug\net10.0\Probe.dll catalog "%BF3_ROOT%" || goto failed
-if /i "%~2"=="--editor-only" goto ready
-if not "%~2"=="" set "SBOX_ROOT=%~2"
-if not defined SBOX_ROOT set "SBOX_ROOT=%ProgramFiles(x86)%\Steam\steamapps\common\sbox"
-if not exist "%SBOX_ROOT%\bin\managed\Sandbox.Mounting.dll" set /p "SBOX_ROOT=Enter the s&box game folder: "
-set "SBOX_ROOT=%SBOX_ROOT:"=%"
-dotnet Probe\bin\Debug\net10.0\Probe.dll install "%SBOX_ROOT%" || goto failed
-:ready
 echo Ready. For editor placement, open "%CD%\Mount\bf3.sbproj".
 pause
 exit /b 0

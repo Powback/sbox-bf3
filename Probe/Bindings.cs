@@ -38,6 +38,14 @@ static class Bindings
 
     public static void Write(IEngineMounter reader, string dir, Dictionary<string,HashSet<string>> shaders = null)
     {
+        var lines = Read(reader,shaders);
+        var file = Path.Combine(dir,"bindings.txt");
+        File.WriteAllLines(file+".tmp",lines);
+        File.Move(file+".tmp",file,true);
+    }
+
+    public static List<string> Read(IEngineMounter reader, Dictionary<string,HashSet<string>> shaders = null)
+    {
         shaders ??= ShaderIndex.Read(reader);
         var converter = new PartitionConverter();
         var rules = new MeshVariationRules();
@@ -119,9 +127,7 @@ static class Bindings
         foreach (var (name,mesh) in props)
             if (meshes.TryGetValue(mesh,out var model)) lines.Add($"prop\t{name}\t{model}");
         lines.Sort(StringComparer.Ordinal);
-        var file = Path.Combine(dir,"bindings.txt");
-        File.WriteAllLines(file+".tmp",lines);
-        File.Move(file+".tmp",file,true);
         Console.Error.WriteLine($"{lines.Count} bindings, {props.Count} static blueprints, {errors} errors");
+        return lines;
     }
 }

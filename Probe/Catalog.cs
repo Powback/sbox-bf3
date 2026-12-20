@@ -7,6 +7,17 @@ static class Catalog
         const string dir = "Mount/Assets/bf3_index";
         if (!File.Exists("Mount/bf3.sbproj"))
             throw new InvalidOperationException("Run catalog from the sbox-bf3 directory.");
+        var rows = Read(archive,root);
+        Directory.CreateDirectory(dir);
+        Bindings.Write(archive.Reader,dir);
+        const string path = dir + "/catalog.txt";
+        File.WriteAllLines(path + ".tmp", rows);
+        File.Move(path + ".tmp", path, true);
+        Console.WriteLine($"Indexed {rows.Count} local resource records in {path}");
+    }
+
+    public static List<string> Read(Bf3.Archive archive, string root)
+    {
         var rows = new List<string>();
         var failures = new Dictionary<string,int>();
         foreach (var type in new[] { ResourceType.MeshSet, ResourceType.DxTexture })
@@ -20,11 +31,6 @@ static class Catalog
         }
         foreach (var f in failures.OrderByDescending(x => x.Value).Take(12)) Console.Error.WriteLine(f);
         rows.Sort(StringComparer.Ordinal);
-        Directory.CreateDirectory(dir);
-        Bindings.Write(archive.Reader,dir);
-        const string path = dir + "/catalog.txt";
-        File.WriteAllLines(path + ".tmp", rows);
-        File.Move(path + ".tmp", path, true);
-        Console.WriteLine($"Indexed {rows.Count} local resource records in {path}");
+        return rows;
     }
 }

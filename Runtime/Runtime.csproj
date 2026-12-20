@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Loader.cs;ArchiveCache.cs" />
+    <Compile Include="../Mount/Archive.cs;../Probe/Bindings.cs;../Probe/Catalog.cs;../Probe/Layout.cs;../Probe/ShaderIndex.cs" />
+    <ProjectReference Include="../.deps/Rime/RimeLib.Content.Frostbite2_0/RimeLib.Content.Frostbite2_0.csproj" />
+    <ProjectReference Include="../.deps/Rime/RimeLib.Texture.Frostbite2_0/RimeLib.Texture.Frostbite2_0.csproj" />
+    <ProjectReference Include="../.deps/Rime/RimeLib.Mesh.Frostbite2_0/RimeLib.Mesh.Frostbite2_0.csproj" />
+    <ProjectReference Include="../.deps/Rime/RimeLib.Shader.Frostbite2_0/RimeLib.Shader.Frostbite2_0.csproj" />
+  </ItemGroup>
+</Project>

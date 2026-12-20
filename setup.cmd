@@ -1,0 +1,25 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+if not "%~1"=="" set "BF3_ROOT=%~1"
+if not defined BF3_ROOT set "BF3_ROOT=%ProgramFiles(x86)%\Steam\steamapps\common\Battlefield 3"
+if not exist "%BF3_ROOT%\Data\layout.toc" set /p "BF3_ROOT=Enter the Battlefield 3 installation folder: "
+set "BF3_ROOT=%BF3_ROOT:"=%"
+if not exist "%BF3_ROOT%\Data\layout.toc" goto missing
+set "REV=8d441789cf3144add46c09559549f3b2ee309559"
+if exist ".deps\Rime\RimeLibLite\RimeLibLite.csproj" goto build
+git init -q .deps/Rime || goto failed
+git -C .deps/Rime fetch --depth 1 https://github.com/ModdersLink/Rime.git %REV% || goto failed
+git -C .deps/Rime checkout --detach %REV% || goto failed
+:build
+dotnet build Probe -m:1 || goto failed
+dotnet Probe\bin\Debug\net10.0\Probe.dll catalog "%BF3_ROOT%" || goto failed
+echo Ready. Open "%CD%\Mount\bf3.sbproj" in the s^&box editor.
+pause
+exit /b 0
+:missing
+echo Could not find Data\layout.toc in the selected folder.
+:failed
+echo Setup failed. Check the messages above and make sure Git and the .NET 10 SDK are installed.
+pause
+exit /b 1

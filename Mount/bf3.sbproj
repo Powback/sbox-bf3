@@ -1,0 +1,19 @@
+{
+  "Title": "Battlefield 3",
+  "Type": "mount",
+  "Org": "local",
+  "OrgTitle": null,
+  "Ident": "bf3",
+  "Schema": 1,
+  "IncludeSourceFiles": false,
+  "Resources": null,
+  "PublishUsedAssetsOnly": false,
+  "PackageReferences": [],
+  "EditorReferences": null,
+  "Mounts": null,
+  "IsStandaloneOnly": false,
+  "AI": {
+    "EnableMcpCommunication": true
+  },
+  "Metadata": {}
+}

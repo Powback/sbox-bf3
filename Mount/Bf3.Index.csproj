@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Archive.cs" />
+    <Compile Include="Decoder.cs" />
+    <ProjectReference Include="../.deps/Rime/RimeLib.Content.Frostbite2_0/RimeLib.Content.Frostbite2_0.csproj" />
+    <ProjectReference Include="../.deps/Rime/RimeLib.Texture.Frostbite2_0/RimeLib.Texture.Frostbite2_0.csproj" />
+    <ProjectReference Include="../.deps/Rime/RimeLib.Mesh.Frostbite2_0/RimeLib.Mesh.Frostbite2_0.csproj" />
+  </ItemGroup>
+</Project>

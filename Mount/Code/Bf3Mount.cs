@@ -119,7 +119,7 @@ public class Bf3Mount : BaseGameMount
     }
 
     Texture flatNormal;
-    Material Standard(string name, Texture color)
+    internal Material Standard(string name, Texture color)
     {
         // standard.shader reads AO and packed normal/roughness even for color-only meshes.
         // RG 128/128 decodes to the tangent-space +Z axis. B controls roughness.
@@ -141,30 +141,74 @@ public class Bf3Mount : BaseGameMount
         return neutral;
     }
 
-    void RegisterBindings(MountContext context, HashSet<string> seen, string bindings)
+    void RegisterBindings(MountContext context, HashSet<string> seen, string bindings, Dictionary<string,string[]> models)
     {
         colors.Clear();
         props.Clear();
+        var groups = new Dictionary<string,List<Placement>>();
+        var scenes = new Dictionary<string,List<Placement>>();
+        var starts = new Dictionary<string,List<Transform>>();
         foreach (var line in bindings.Split('\n'))
         {
             var f = line.TrimEnd('\r').Split('\t');
             if (f.Length == 4 && (f[0] is "color" or "shader" or "fallback") && seen.Contains("models/" + f[1]) && seen.Contains("textures/" + f[3]))
                 colors[f[1] + "/" + f[2]] = f[3];
-            if (f.Length != 3 || f[0] != "prop" || !seen.Contains("models/" + f[2]) ||
-                f[1].Split('/').Any(s => s is "" or "." or "..") ||
+            if (f.Length < 3 || f[1].Split('/').Any(s => s is "" or "." or "..") ||
                 f[1].Any(c => char.IsControl(c) || ":*?<>|\\".Contains(c))) continue;
-            var path = "prefabs/" + f[1];
-            if (!props.TryAdd($"mount://bf3/{path}.prefab", $"mount://bf3/models/{f[2]}.vmdl")) continue;
-            var loader = new PropPrefab(f[2], f[1].Split('/').Last().Replace('_', ' '));
-            loader.Tags.Add("item");
-            context.Add(ResourceType.PrefabFile, path, loader);
+            if (f[0]=="spawn" && Placement.TryRead("",f[2],out var point))
+            {
+                if (!starts.TryGetValue(f[1],out var spawnList)) starts[f[1]]=spawnList=new();
+                spawnList.Add(point.Pose);
+            }
+            if (!models.ContainsKey(f[2])) continue;
+            if (f[0]=="prop") RegisterPrefab(context,f[1],f[2],null);
+            if (f.Length<4 || f[0] is not ("scene" or "part") || !Placement.TryRead(f[2],f[3],out var placement)) continue;
+            var collection=f[0]=="scene" ? scenes : groups;
+            if (!collection.TryGetValue(f[1],out var list)) collection[f[1]]=list=new();
+            list.Add(placement);
         }
-        Log.Info($"BF3 registered {colors.Count} color bindings and {props.Count} static prop prefabs in Q > Entities > Games > Battlefield 3.");
+        foreach (var group in groups)
+            RegisterPrefab(context,group.Key,group.Value[0].ModelName,group.Value);
+        var worldModels=new HashSet<string>();
+        foreach (var scene in scenes)
+        {
+            if (!starts.TryGetValue(scene.Key,out var points)) continue;
+            foreach (var part in scene.Value)
+            {
+                if (!worldModels.Add(part.ModelName)) continue;
+                var row=models[part.ModelName];
+                context.Add(ResourceType.Model,"world/"+part.ModelName,new LiveAsset(GameFiles,row,true,long.Parse(row[1]),true));
+            }
+            bool terrain=scene.Key=="mp_007";
+#if BF3_CLIENT
+            if (terrain)
+            {
+                var ground=new Landscape(GameRoot,scene.Key);
+                for (int i=0;i<Landscape.Groups;i++)
+                    context.Add(ResourceType.Model,$"terrain/{scene.Key}/{i}",new GroundModel(ground,i));
+            }
+#else
+            if (terrain) continue;
+#endif
+            context.Add(ResourceType.Scene,"maps/"+scene.Key,new LevelScene(scene.Key,scene.Value,points));
+            Log.Info($"BF3 {scene.Key} registered {scene.Value.Count} placements and {points.Count} spawn points.");
+        }
+        Log.Info($"BF3 registered {colors.Count} color bindings and {props.Count} prefabs in Q > Entities > Games > Battlefield 3.");
+    }
+
+    void RegisterPrefab(MountContext context,string name,string model,List<Placement> parts)
+    {
+        var path="prefabs/"+name;
+        if (!props.TryAdd($"mount://bf3/{path}.prefab",$"mount://bf3/models/{model}.vmdl")) return;
+        var loader=new PropPrefab(model,name.Split('/').Last().Replace('_',' '),parts);
+        loader.Tags.Add("item");
+        context.Add(ResourceType.PrefabFile,path,loader);
     }
 
     void RegisterCatalog(MountContext context, string text, string bindings)
     {
         var seen = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var models=new Dictionary<string,string[]>(StringComparer.OrdinalIgnoreCase);
         int meshes = 0, textures = 0, rejected = 0;
         foreach (var row in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -181,10 +225,11 @@ public class Bf3Mount : BaseGameMount
             var path = (model ? "models/" : "textures/") + fields[2];
             if (!LiveAsset.Supports(fields, model)) { rejected++; continue; }
             if (!seen.Add(path)) { rejected++; continue; }
+            if (model) models.Add(fields[2],fields);
             context.Add(model ? ResourceType.Model : ResourceType.Texture, path, new LiveAsset(GameFiles, fields, model, size));
             if (fields[0] == "MeshSet") meshes++; else textures++;
         }
-        RegisterBindings(context, seen, bindings);
+        RegisterBindings(context, seen, bindings, models);
         Log.Info($"BF3 live assets: {meshes} meshes, {textures} textures, {rejected} skipped.");
     }
 

@@ -41,6 +41,47 @@ class Test
         if (!mount.IsMounted || listed.Length == 0 || listed.Length != prefabs.Length ||
             listed.Any(r => mount.GetByPath(r.Path) == null || mount.GetByPath(mount.PrefabModel(r.Path)) == null))
             throw new Exception("Sandbox entity menu filter or preview model lookup failed");
+        foreach (var scene in mount.GetAll(ResourceType.Scene)) Console.WriteLine($"Scene {scene.Path}");
+#if BF3_CLIENT
+        if (mount.GetByPath("mount://bf3/maps/mp_007.scene") != null)
+        {
+            var type = typeof(Bf3.Bf3Mount).Assembly.GetType("Bf3.ScannerContext",true);
+            var read = type.GetMethod("Terrain").CreateDelegate<Func<string,string,(float X,float Z,float Step,float[] Heights,byte[] Layers)[]>>();
+            string root = Path.GetDirectoryName(Path.GetDirectoryName(Environment.GetEnvironmentVariable("BF3_TOC")));
+            var tiles = read(root,"mp_007");
+            if (tiles.Length == 0 || tiles.Any(t => t.Step <= 0 || t.Heights.Any(h => !float.IsFinite(h)) ||
+                Math.Sqrt(t.Heights.Length) != Math.Sqrt(t.Layers.Length)+1 || t.Layers.Any(l => l > 9)))
+                throw new Exception("Invalid Caspian Border terrain");
+            var area = tiles.Sum(t => (double)t.Layers.Length*t.Step*t.Step);
+            if (Math.Abs(area - 8192d*8192d) > 1) throw new Exception($"Terrain covers {area} square metres");
+            foreach (var tile in tiles)
+            {
+                int n = (int)Math.Sqrt(tile.Layers.Length);
+                for (int edge=0;edge<4;edge++)
+                {
+                    var x = tile.X + (edge==1 ? n*tile.Step : 0);
+                    var z = tile.Z + (edge==3 ? n*tile.Step : 0);
+                    float probeX = x + (edge==0 ? -0.25f : edge==1 ? 0.25f : n*tile.Step/2);
+                    float probeZ = z + (edge==2 ? -0.25f : edge==3 ? 0.25f : n*tile.Step/2);
+                    var other = tiles.FirstOrDefault(o => probeX>=o.X && probeZ>=o.Z &&
+                        probeX<o.X+Math.Sqrt(o.Layers.Length)*o.Step && probeZ<o.Z+Math.Sqrt(o.Layers.Length)*o.Step);
+                    if (other.Heights == null || other.Step < tile.Step) continue;
+                    int w = (int)Math.Sqrt(other.Heights.Length);
+                    for (int i=0;i<=n;i++)
+                    {
+                        float u = (x + (edge>=2 ? i*tile.Step : 0) - other.X)/other.Step;
+                        float v = (z + (edge<2 ? i*tile.Step : 0) - other.Z)/other.Step;
+                        int a = (int)v*w+(int)u;
+                        float fraction = edge>=2 ? u-(int)u : v-(int)v;
+                        float h = fraction==0 ? other.Heights[a] : other.Heights[a]*(1-fraction)+other.Heights[a+(edge<2 ? w : 1)]*fraction;
+                        int here = edge<2 ? i*(n+1)+(edge==1?n:0) : (edge==3?n*(n+1):0)+i;
+                        if (Math.Abs(tile.Heights[here]-h)>0.02f) throw new Exception($"Terrain seam at {x},{z} edge {edge}: {tile.Heights[here]} vs {h}");
+                    }
+                }
+            }
+            Console.WriteLine($"PASS {tiles.Length} streaming tree tiles covering {area} square metres");
+        }
+#endif
         Console.WriteLine($"PASS {listed.Length} Sandbox items, all preview paths resolve.");
     }
 

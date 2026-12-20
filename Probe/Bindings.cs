@@ -18,6 +18,11 @@ static class Bindings
     static string ShaderColor(string shader, Dictionary<string,HashSet<string>> shaders)
     {
         if (!shaders.TryGetValue(shader, out var candidates)) return null;
+        // These rock shaders combine an RGB blend mask with a tiling cliff
+        // texture. The _d input on its own would expose the mask colours.
+        const string cliff = "textures/terrain/rock/cliffface_t01v01_c";
+        if (shader.StartsWith("objects/rocks_01/",StringComparison.OrdinalIgnoreCase) && candidates.Contains(cliff))
+            return cliff;
         var colors = candidates.Where(path =>
         {
             var file = path.Split('/').Last();
@@ -126,6 +131,7 @@ static class Bindings
         }
         foreach (var (name,mesh) in props)
             if (meshes.TryGetValue(mesh,out var model)) lines.Add($"prop\t{name}\t{model}");
+        Blueprints.Append(reader,lines,meshes);
         lines.Sort(StringComparer.Ordinal);
         Console.Error.WriteLine($"{lines.Count} bindings, {props.Count} static blueprints, {errors} errors");
         return lines;

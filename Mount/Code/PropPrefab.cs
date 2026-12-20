@@ -1,9 +1,10 @@
 using Sandbox;
+using System.Collections.Generic;
 using Sandbox.Mounting;
 
 namespace Bf3;
 
-sealed class PropPrefab(string id, string title) : ResourceLoader<Bf3Mount>
+sealed class PropPrefab(string id, string title, List<Placement> parts = null) : ResourceLoader<Bf3Mount>
 {
     PrefabFile prefab;
     protected override object Load()
@@ -16,12 +17,25 @@ sealed class PropPrefab(string id, string title) : ResourceLoader<Bf3Mount>
         using (builder.Scope())
         {
             var obj = new GameObject(true, title);
-            obj.Components.Create<ModelRenderer>().Model = model;
-            var box = obj.Components.Create<BoxCollider>();
-            box.Center = model.Bounds.Center;
-            box.Scale = model.Bounds.Size;
+            if (parts == null) AddModel(obj, model);
+            else foreach (var part in parts)
+            {
+                var childModel = Model.Load($"mount://bf3/models/{part.ModelName}.vmdl");
+                if (childModel == null || childModel.IsError) continue;
+                var child = new GameObject(false, part.ModelName) { Parent = obj, LocalTransform = part.Pose };
+                AddModel(child, childModel);
+                child.Enabled = true;
+            }
         }
         return prefab = builder.Create();
+    }
+
+    static void AddModel(GameObject obj, Model model)
+    {
+        obj.Components.Create<ModelRenderer>().Model = model;
+        var box = obj.Components.Create<BoxCollider>();
+        box.Center = model.Bounds.Center;
+        box.Scale = model.Bounds.Size;
     }
 
     protected override void Shutdown()

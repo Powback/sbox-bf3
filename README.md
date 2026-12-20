@@ -17,24 +17,40 @@ Hold **Q** and choose a category.
 
 | Where to look | What you can spawn |
 | --- | --- |
-| **Entities → Games → Battlefield 3** | Static prefabs with previews and box colliders. Try searching for `litter`. |
+| **Entities → Games → Battlefield 3** | Single objects and multi-part blueprints with box colliders. Try searching for `litter`. |
 | **Props → Games → Battlefield 3** | Standalone models, including character meshes and vehicles. |
 
 **Mounting Battlefield 3** can take a minute on first use. The mount scans archives in the background and caches the index locally. Later launches reuse it until the mount or archive files change. The mount reads model and texture data on demand.
+
+## Mounted maps
+
+In the Sandbox map picker, select **Battlefield 3** and choose a map. The first load can take several minutes and may stop responding while s&box prepares the models, textures and collision. The index cache does not cache the rendered scene. The console command `game facepunch.sandbox mount://bf3/maps/mp_007.scene` opens Caspian Border directly.
+
+| Map | Scene ID | Terrain and spawn data |
+| --- | --- | --- |
+| Caspian Border | `mp_007` | Streaming tree heights, dominant ground layers and Conquest Large spawns |
+| Scrapmetal | `xp2_factory` | Static geometry and deathmatch spawns |
+| Operation 925 | `xp2_office` | Static geometry and deathmatch spawns |
+| Donya Fortress | `xp2_palace` | Static geometry and deathmatch spawns |
+| Ziba Tower | `xp2_skybar` | Static geometry and deathmatch spawns |
+
+These experimental scenes use Sandbox rules. Missing mesh sections can leave gaps in buildings and collision. Lighting is approximate. Original objectives, scripted events, water simulation, destructible scenery and AI are unavailable.
 
 ## Feature support
 
 | Feature | Status | Details |
 | --- | --- | --- |
 | Local archive loading | Supported | Reads CAS and SB chunks from the installed Steam game on demand. |
-| Sandbox entities | Supported | Static object prefabs tagged as items, with a model preview and a box collider. |
+| Sandbox entities | Supported | Static, nested and grouped blueprints with mesh previews and per-part box colliders. |
 | Sandbox props | Partial | Standalone models are separate from prefabs. Original BF3 physics shapes are unavailable. |
 | Editor placement | Supported | Browse, drag, double-click and undo. Existing prefab links can break across editor reloads. |
 | Geometry | Partial | Opaque LOD0 triangle sections with generated normals and UVs. No lower LODs, transparent sections or inline geometry. |
 | Textures | Partial | 2D DXT1, DXT3, DXT5 and compatible packed normal formats with mipmaps. No cubemaps, arrays or volume textures. |
 | Materials | Partial | Base colors from mesh variations and shader references. Some assignments are inferred. Missing colors use gray. Normal and occlusion inputs use neutral values. |
-| Characters and vehicles | Static only | No animation, skeletons, AI, driving or working weapons. |
-| Maps, audio, effects and destruction | Unsupported | No level conversion, sound playback, particles or destructible objects. |
+| Characters and vehicles | Static only | Vehicle reference meshes and soldier customization meshes. No animation, AI, driving or working weapons. |
+| Maps | Experimental | Five mounted scenes. StaticModelGroup placements come from EBX and Havok. Caspian Border reads ground heights and mask layers on demand. |
+| Terrain | Partial | Shared rendering and collision heights. Layer selection uses a threshold with approximate diffuse assignments. No full shader blending or procedural vegetation. |
+| Effects | Partial | Effect blueprints can show static mesh particles. No particle simulation, sound or destruction. |
 | Multiplayer | Untested | Each machine needs its own game installation and matching mount. |
 
 ## Troubleshooting

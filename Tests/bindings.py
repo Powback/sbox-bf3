@@ -27,7 +27,7 @@ for row in read("bindings.txt"):
     if row[0] == "prop":
         if row[2] in models:
             props[row[1]] = row[2]
-    elif row[1] in models and row[3] in textures:
+    elif row[0] in {"color", "fallback", "shader"} and row[1] in models and row[3] in textures:
         key = (row[1], row[2])
         assert key not in bindings, key
         bindings[key] = row[3]

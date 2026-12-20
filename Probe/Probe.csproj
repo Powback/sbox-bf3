@@ -7,5 +7,6 @@
   <ItemGroup>
     <ProjectReference Include="../Mount/Bf3.Index.csproj" />
     <ProjectReference Include="../.deps/Rime/RimeLib.Shader.Frostbite2_0/RimeLib.Shader.Frostbite2_0.csproj" />
+    <ProjectReference Include="../.deps/Rime/RimeLib.Havok.Frostbite2_0/RimeLib.Havok.Frostbite2_0.csproj" />
   </ItemGroup>
 </Project>

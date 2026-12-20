@@ -7,7 +7,7 @@ using System.Linq;
 
 namespace Bf3;
 
-sealed class LiveAsset(BaseFileSystem files, string[] row, bool model, long size) : ResourceLoader<Bf3Mount>
+sealed class LiveAsset(BaseFileSystem files, string[] row, bool model, long size, bool world = false) : ResourceLoader<Bf3Mount>
 {
     public string Description => $"{row[0]}  {size} bytes  {row[2]}";
 
@@ -117,6 +117,7 @@ sealed class LiveAsset(BaseFileSystem files, string[] row, bool model, long size
             mesh.SetVertexRange(0,vertices.Count);
             mesh.SetIndexRange(0,indices.Count);
             builder.AddMesh(mesh);
+            if (world) builder.AddCollisionMesh(positions.AsSpan(),indices.ToArray().AsSpan());
         }
         return builder.WithViewBounds(bounds).WithHullBounds(bounds).Create();
     }

@@ -1,11 +1,26 @@
 """Verify metadata joins without loading any game payloads."""
 from collections import Counter
+import hashlib
+import sys
 from pathlib import Path
 
 index = Path(__file__).resolve().parents[1] / "Mount/Assets/bf3_index"
 
 
+# Pass the runtime archives.cache to test the same index that a client loaded.
+cached = {}
+if len(sys.argv) == 2:
+    data = Path(sys.argv[1]).read_bytes()
+    assert hashlib.sha256(data[96:]).digest() == data[64:96], "invalid metadata cache"
+    catalog, materials = data[96:].decode().split("\0")
+    cached = {"catalog.txt": catalog, "bindings.txt": materials}
+
+
 def read(name):
+    if cached:
+        for line in cached[name].splitlines():
+            yield line.split("\t")
+        return
     with (index / name).open(encoding="utf-8") as stream:
         for line in stream:
             yield line.rstrip("\n").split("\t")
@@ -52,3 +67,28 @@ assert bindings[suv, "5"] == "vehicles/paris_suv/displays_d"
 stairs = props["props/demo/frostbitedemo/stairs_01"]
 assert bindings[stairs, "0"].endswith("/concrete_02_d")
 assert bindings[stairs, "1"].endswith("/wood_01_d")
+
+if cached:
+    caspian = []
+    variants = set()
+    for row in read("bindings.txt"):
+        if row[0] == "scene" and row[1] == "mp_007":
+            caspian.append(tuple(row[2:]))
+        if row[0] == "variant" and row[3] in textures:
+            variants.add((row[1], row[4]))
+    if caspian:
+        assert len(caspian) == len(set(caspian)), "overlapping duplicate placements"
+        deployed = {p[0].split("/")[1] for p in caspian if p[0].startswith("vehicles/")}
+        assert {"m1a2", "t90", "growleritv", "vdv_buggy"} <= deployed, "missing spawn layer props"
+        tower = [p[0] for p in caspian if "bigradiotower" in p[0]]
+        assert sum(p.endswith("/bigradiotower_mesh") for p in tower) == 1
+        assert not any(p.endswith("_animation_ruin_mesh") for p in tower)
+        assert bindings["architecture/storeroom_01/storeroom_01_destruction_mesh", "5"].endswith("/plasterbare02_d")
+        house = "architecture/me_house01/me_house01_large_destruction_mesh"
+        assert bindings[house, "3"].endswith("/plasterbare04_d")
+        assert not any(p[0] == house.replace("_mesh", "_ruin_mesh") for p in caspian)
+        assert any(row[0] == "tint" and row[1] == house and row[-1] == "3188520263"
+                   for row in read("bindings.txt"))
+        count = sum(len(p) == 3 and (p[0], p[2]) in variants for p in caspian)
+        assert count > 0
+        print(f"Caspian Border: {count} placements with diffuse overrides")

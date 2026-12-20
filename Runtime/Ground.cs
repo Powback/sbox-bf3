@@ -8,7 +8,7 @@ namespace Bf3;
 public static class Ground
 {
     // The mount calls this only for the selected scene. No terrain samples are written to disk.
-    public static (float X, float Z, float Step, float[] Heights, byte[] Layers)[] Read(string root, string key)
+    public static (float X, float Z, float Step, float[] Heights, byte[] Layers, byte[] Weights)[] Read(string root, string key, Action<int,string,float[],int[]> emit = null)
     {
         var reader = new EngineMounter();
         reader.Mount(root, false, EngineType.Frostbite2_0).GetAwaiter().GetResult();
@@ -34,7 +34,7 @@ public static class Ground
             return tile.MaxX > -512 && tile.MinX < 512 && tile.MaxZ > -512 && tile.MinZ < 896 ? 128 : 64;
         }
         var tiles = surface.Tiles.OrderByDescending(t => (t.MaxX - t.MinX) / Cells(t)).ToArray();
-        var output = new (float X, float Z, float Step, float[] Heights, byte[] Layers)[tiles.Length];
+        var output = new (float X, float Z, float Step, float[] Heights, byte[] Layers, byte[] Weights)[tiles.Length];
         for (int i = 0; i < tiles.Length; i++)
         {
             var tile = tiles[i];
@@ -67,14 +67,18 @@ public static class Ground
                         coarse.Heights[at] * (1 - f) + coarse.Heights[at + (edgeX ? width : 1)] * f;
                 }
             }
-            output[i] = (tile.MinX, tile.MinZ, step, heights, Paint(surface, tile, count, step));
+            output[i] = (tile.MinX, tile.MinZ, step, heights, Paint(surface, tile, count, step, out var weights), weights);
         }
+        if (emit != null) Scattering.Build(reader,key,output,emit);
+        if (emit != null) Roads.Build(reader,key,output,emit);
         return output;
     }
 
-    static byte[] Paint(TerrainSurface surface, TerrainSurfaceTile tile, int count, float step)
+    static byte[] Paint(TerrainSurface surface, TerrainSurfaceTile tile, int count, float step, out byte[] weights)
     {
         var layers = new byte[count * count];
+        weights = new byte[layers.Length * 10];
+        for (int i = 0; i < layers.Length; i++) weights[i*10] = 255;
         int side = surface.MaskSamplesPerSide, border = surface.MaskBorderWidth;
         foreach (var node in surface.MaskNodes)
         {
@@ -88,13 +92,27 @@ public static class Ground
                 for (int z = z0; z < z1; z++)
                     for (int x = x0; x < x1; x++)
                     {
+                        if ((uint)layer.Layer >= 10) continue;
+                        int alpha = 255;
                         if (layer.Samples != null)
                         {
                             int u = border + (int)((tile.MinX + (x + 0.5f) * step - layer.MinX) * (side - 2 * border) / (layer.MaxX - layer.MinX));
                             int v = border + (int)((tile.MinZ + (z + 0.5f) * step - layer.MinZ) * (side - 2 * border) / (layer.MaxZ - layer.MinZ));
-                            if (layer.Samples[v * side + u] < 128) continue;
+                            alpha = layer.Samples[v * side + u];
                         }
-                        layers[z * count + x] = (byte)layer.Layer;
+                        if (alpha == 0) continue;
+                        int cell = z * count + x;
+                        int remaining = 255;
+                        for (int k = 0; k < 10; k++)
+                        {
+                            if (k == layer.Layer) continue;
+                            int index = cell*10 + k;
+                            int next = Math.Min(remaining,(weights[index]*(255-alpha)+127)/255);
+                            weights[index] = (byte)next;
+                            remaining -= next;
+                        }
+                        weights[cell*10 + (int)layer.Layer] = (byte)remaining;
+                        if (alpha >= 128) layers[cell] = (byte)layer.Layer;
                     }
             }
         }

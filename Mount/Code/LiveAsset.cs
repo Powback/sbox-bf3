@@ -7,7 +7,7 @@ using System.Linq;
 
 namespace Bf3;
 
-sealed class LiveAsset(BaseFileSystem files, string[] row, bool model, long size, bool world = false) : ResourceLoader<Bf3Mount>
+sealed class LiveAsset(BaseFileSystem files, string[] row, bool model, long size, bool world = false, string variant = null) : ResourceLoader<Bf3Mount>
 {
     public string Description => $"{row[0]}  {size} bytes  {row[2]}";
 
@@ -81,8 +81,13 @@ sealed class LiveAsset(BaseFileSystem files, string[] row, bool model, long size
                 throw new InvalidDataException("Invalid mesh subset");
             var positions = new Vector3[count];
             var normals = new Vector3[count];
+            var tangents = new Vector3[count];
+            var bitangents = new Vector3[count];
+            var uvs = new Vector4[count];
             for (int i=0; i<count; i++)
             {
+                int t = start + stride*i + uv;
+                if (tex != 0) uvs[i] = new Vector4(Read(t,tex), Read(t+tex,tex),0,0);
                 int p = start + stride*i + pos;
                 // Frostbite Y up, metres to Source Z up, inches.
                 positions[i] = new Vector3(Read(p+2*width,width), Read(p,width), Read(p+width,width)) * 39.37008f;
@@ -92,6 +97,18 @@ sealed class LiveAsset(BaseFileSystem files, string[] row, bool model, long size
                 int p = first + 6*i;
                 int a = BitConverter.ToUInt16(data,p), b = BitConverter.ToUInt16(data,p+2), c = BitConverter.ToUInt16(data,p+4);
                 var n = Vector3.Cross(positions[b]-positions[a], positions[c]-positions[a]);
+                var du = uvs[b] - uvs[a];
+                var dv = uvs[c] - uvs[a];
+                float det = du.x*dv.y - du.y*dv.x;
+                if (Math.Abs(det) > 1e-9f)
+                {
+                    var e1 = positions[b]-positions[a];
+                    var e2 = positions[c]-positions[a];
+                    var tangent = (e1*dv.y - e2*du.y)/det;
+                    var bitangent = (e2*du.x - e1*dv.x)/det;
+                    tangents[a] += tangent; tangents[b] += tangent; tangents[c] += tangent;
+                    bitangents[a] += bitangent; bitangents[b] += bitangent; bitangents[c] += bitangent;
+                }
                 normals[a] += n;
                 normals[b] += n;
                 normals[c] += n;
@@ -101,17 +118,19 @@ sealed class LiveAsset(BaseFileSystem files, string[] row, bool model, long size
             }
             for (int i=0; i<count; i++)
             {
-                int t = start + stride*i + uv;
-                var coords = tex == 0 ? default : new Vector4(Read(t,tex), Read(t+tex,tex),0,0);
                 var n = normals[i].LengthSquared > 0 ? normals[i].Normal : Vector3.Up;
-                var tangent = Vector3.Cross(Math.Abs(n.z) < 0.99f ? Vector3.Up : Vector3.Right,n).Normal;
-                vertices.Add(new Vertex(positions[i],n,tangent,coords) { Color = Color.White });
+                var t = tangents[i] - n * Vector3.Dot(n,tangents[i]);
+                var tangent = t.LengthSquared > 1e-10f ? t.Normal :
+                    Vector3.Cross(Math.Abs(n.z) < 0.99f ? Vector3.Up : Vector3.Right,n).Normal;
+                float sign = Vector3.Dot(Vector3.Cross(n,tangent),bitangents[i]) < 0 ? -1 : 1;
+                vertices.Add(new Vertex(positions[i],n,tangent,uvs[i]) { Color = Color.White,
+                    Tangent = new Vector4(tangent.x,tangent.y,tangent.z,sign) });
             }
             var section = BBox.FromPoints(positions, 0);
             if (firstPart) bounds = section;
             else bounds = bounds.AddBBox(section);
             firstPart = false;
-            var mesh = new Mesh(Host.Surface(row[2], f.Length > 9 ? f[9] : "0")) { Bounds = section };
+            var mesh = new Mesh(Host.Surface(row[2], f.Length > 9 ? f[9] : "0", variant)) { Bounds = section };
             mesh.CreateVertexBuffer<Vertex>(vertices.Count,vertices);
             mesh.CreateIndexBuffer(indices.Count,indices);
             mesh.SetVertexRange(0,vertices.Count);

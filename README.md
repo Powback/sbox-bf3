@@ -44,12 +44,12 @@ These experimental scenes use Sandbox rules. Missing mesh sections can leave gap
 | Sandbox entities | Supported | Static, nested and grouped blueprints with mesh previews and per-part box colliders. |
 | Sandbox props | Partial | Standalone models are separate from prefabs. Original BF3 physics shapes are unavailable. |
 | Editor placement | Supported | Browse, drag, double-click and undo. Existing prefab links can break across editor reloads. |
-| Geometry | Partial | Opaque LOD0 triangle sections with generated normals and UVs. No lower LODs, transparent sections or inline geometry. |
+| Geometry | Partial | Opaque LOD0 triangle sections with generated normals, original UVs and UV-derived tangents. No lower LODs or general transparent sections. Inline geometry is limited to terrain foliage. |
 | Textures | Partial | 2D DXT1, DXT3, DXT5 and compatible packed normal formats with mipmaps. No cubemaps, arrays or volume textures. |
-| Materials | Partial | Base colors from mesh variations and shader references. Some assignments are inferred. Missing colors use gray. Normal and occlusion inputs use neutral values. |
+| Materials | Partial | Map objects and static groups select diffuse and normal textures by variation hash. BC1 and BC5 normals are converted for the s&box standard shader at up to 512 pixels per side. The mount approximates roughness, tint and tiling, checks for matching occlusion maps and uses two-sided foliage cutouts. Missing colors use gray. Frostbite shader graphs are not executed. |
 | Characters and vehicles | Static only | Vehicle reference meshes and soldier customization meshes. No animation, AI, driving or working weapons. |
-| Maps | Experimental | Five mounted scenes. StaticModelGroup placements come from EBX and Havok. Caspian Border reads ground heights and mask layers on demand. |
-| Terrain | Partial | Shared rendering and collision heights. Layer selection uses a threshold with approximate diffuse assignments. No full shader blending or procedural vegetation. |
+| Maps | Experimental | Five mounted scenes. StaticModelGroup placements come from EBX and Havok. Caspian includes static Conquest Large vehicle placements and terrain-following road strips. Vehicles do not respawn or drive. Caspian Border reads ground heights and mask layers on demand. |
+| Terrain | Partial | Shared rendering and collision heights. Detailed tiles blend diffuse textures using the original mask weights at load time. Coarse tiles use a threshold to select a layer. Layer texture assignments are approximate. Caspian foliage uses the local terrain scattering rules with capped density. Crossed planes approximate distant trees. No dynamic terrain shader, wind or camera-facing billboards. |
 | Effects | Partial | Effect blueprints can show static mesh particles. No particle simulation, sound or destruction. |
 | Multiplayer | Untested | Each machine needs its own game installation and matching mount. |
 

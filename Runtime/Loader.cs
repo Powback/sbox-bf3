@@ -18,8 +18,8 @@ sealed class ScannerContext() : AssemblyLoadContext("BF3 reader", isCollectible:
     public static string[] Read(string root) =>
         Invoke("Bf3.Scan", method => method.CreateDelegate<Func<string, string[]>>()(root));
 
-    public static (float X, float Z, float Step, float[] Heights, byte[] Layers)[] Terrain(string root, string key) =>
-        Invoke("Bf3.Ground", method => method.CreateDelegate<Func<string, string, (float, float, float, float[], byte[])[]>>()(root, key));
+    public static (float X, float Z, float Step, float[] Heights, byte[] Layers, byte[] Weights)[] Terrain(string root, string key, Action<int,string,float[],int[]> emit) =>
+        Invoke("Bf3.Ground", method => method.CreateDelegate<Func<string, string, Action<int,string,float[],int[]>, (float, float, float, float[], byte[], byte[])[]>>()(root, key, emit));
 
     static T Invoke<T>(string name, Func<MethodInfo, T> action)
     {

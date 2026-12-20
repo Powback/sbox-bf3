@@ -8,9 +8,11 @@ sealed class PropPrefab(string id, string title) : ResourceLoader<Bf3Mount>
     PrefabFile prefab;
     protected override object Load()
     {
-        var model = Model.Load($"mount://bf3/models/{id}.vmdl");
+        var preview = $"mount://bf3/models/{id}.vmdl";
+        var model = Model.Load(preview);
         if (model == null || model.IsError) throw new System.InvalidOperationException($"Missing model {id}");
-        var builder = new PrefabBuilder().WithName(Path).WithMetadata("Title", title);
+        var builder = new PrefabBuilder().WithName(Path).WithMetadata("Title", title)
+            .WithMetadata("PreviewModel", preview);
         using (builder.Scope())
         {
             var obj = new GameObject(true, title);

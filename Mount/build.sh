@@ -5,6 +5,13 @@ s=${SBOX_ROOT:-"$HOME/.local/share/Steam/steamapps/common/sbox"}
 m="$s/bin/managed"
 runtime=("$s"/bin/dotnet/shared/Microsoft.NETCore.App/11.*)
 out=.artifacts/native
+if [[ ${1:-} == --client ]]; then
+    out=.artifacts/client
+    cmp "$out/package.local.bf3.dll" "$s/mounts/BF3/package.local.bf3.dll" || {
+        echo "Install the client build first using the setup script." >&2
+        exit 1
+    }
+fi
 mkdir -p "$out"
 sdk=$(dotnet --list-sdks | awk '/^10\./ {gsub(/[][]/,"",$2); print $2 "/" $1}' | tail -1)
 refs=()
@@ -13,7 +20,9 @@ for lib in "${runtime[-1]}"/*.dll "$m"/Sandbox.{Mounting,System,Graphics,Engine,
     refs+=("-r:$lib")
 done
 compile() { dotnet "$sdk/Roslyn/bincore/csc.dll" -nologo -nostdlib -langversion:preview "${refs[@]}" "$@"; }
-compile -target:library -out:$out/package.local.bf3.dll Mount/Code/*.cs
+if [[ ${1:-} != --client ]]; then
+    compile -target:library -out:$out/package.local.bf3.dll Mount/Code/*.cs
+fi
 compile -target:exe -r:$out/package.local.bf3.dll -out:$out/Test.dll Tests/Test.cs
 echo '{"runtimeOptions":{"tfm":"net11.0","framework":{"name":"Microsoft.NETCore.App","version":"11.0.0"}}}' > "$out/Test.runtimeconfig.json"
 ulimit -c 0
@@ -21,4 +30,9 @@ export BF3_TOC="${BF3_ROOT:-$HOME/.local/share/Steam/steamapps/common/Battlefiel
 if [[ -x "$s/bin/dotnet/dotnet" ]]; then
     exec "$s/bin/dotnet/dotnet" "$out/Test.dll" "$m" "$@"
 fi
-echo "Compiled mount and harness against Windows SDK. Runtime tests require Windows or Proton." >&2
+if [[ -n ${BF3_WINE:-} ]]; then
+    win_managed="Z:${m//\//\\}"
+    export BF3_TOC="Z:${BF3_TOC//\//\\}"
+    exec "$BF3_WINE" "$s/bin/dotnet/dotnet.exe" "$out/Test.dll" "$win_managed" "$@"
+fi
+echo "Compiled against the Windows SDK. Set BF3_WINE to the Wine executable to run the tests." >&2

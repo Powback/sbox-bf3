@@ -17,4 +17,8 @@ if [[ ! -f .deps/Rime/RimeLibLite/RimeLibLite.csproj ]]; then
 fi
 dotnet build Probe -m:1
 dotnet Probe/bin/Debug/net10.0/Probe.dll catalog "$root"
-echo "Ready. Open $PWD/Mount/bf3.sbproj in the s&box editor."
+client=${2:-${SBOX_ROOT:-"$HOME/.local/share/Steam/steamapps/common/sbox"}}
+if [[ "$client" != --editor-only ]]; then
+    dotnet Probe/bin/Debug/net10.0/Probe.dll install "$client"
+fi
+echo "Ready. For editor placement, open $PWD/Mount/bf3.sbproj."

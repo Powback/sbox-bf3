@@ -71,10 +71,15 @@ public class Bf3Mount : BaseGameMount
     {
         try
         {
+#if BF3_CLIENT
+            RegisterCatalog(context, LocalIndex.catalog, LocalIndex.bindings);
+#else
             var files = CatalogFiles;
+            const string bindings = "bf3_index/bindings.txt";
             if (files?.FileExists(CatalogPath) == true)
-                RegisterCatalog(context, files.ReadAllText(CatalogPath));
+                RegisterCatalog(context, files.ReadAllText(CatalogPath), files.FileExists(bindings) ? files.ReadAllText(bindings) : "");
             else Log.Warning("Missing local BF3 index. Run the catalog command from the project root.");
+#endif
         }
         catch (Exception ex) { Log.Warning($"BF3 catalog unavailable: {ex.Message}"); }
         try { RegisterCache(context); }
@@ -127,13 +132,11 @@ public class Bf3Mount : BaseGameMount
         return neutral;
     }
 
-    void RegisterBindings(MountContext context, HashSet<string> seen)
+    void RegisterBindings(MountContext context, HashSet<string> seen, string bindings)
     {
-        const string file = "bf3_index/bindings.txt";
         colors.Clear();
         props.Clear();
-        if (!CatalogFiles.FileExists(file)) return;
-        foreach (var line in CatalogFiles.ReadAllText(file).Split('\n'))
+        foreach (var line in bindings.Split('\n'))
         {
             var f = line.TrimEnd('\r').Split('\t');
             if (f.Length == 4 && (f[0] is "color" or "shader" or "fallback") && seen.Contains("models/" + f[1]) && seen.Contains("textures/" + f[3]))
@@ -143,12 +146,14 @@ public class Bf3Mount : BaseGameMount
                 f[1].Any(c => char.IsControl(c) || ":*?<>|\\".Contains(c))) continue;
             var path = "prefabs/" + f[1];
             if (!props.TryAdd($"mount://bf3/{path}.prefab", $"mount://bf3/models/{f[2]}.vmdl")) continue;
-            context.Add(ResourceType.PrefabFile, path, new PropPrefab(f[2], f[1].Split('/').Last()));
+            var loader = new PropPrefab(f[2], f[1].Split('/').Last().Replace('_', ' '));
+            loader.Tags.Add("item");
+            context.Add(ResourceType.PrefabFile, path, loader);
         }
         Log.Info($"BF3 registered {colors.Count} color bindings and {props.Count} static prop prefabs.");
     }
 
-    void RegisterCatalog(MountContext context, string text)
+    void RegisterCatalog(MountContext context, string text, string bindings)
     {
         var seen = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int meshes = 0, textures = 0, rejected = 0;
@@ -170,7 +175,7 @@ public class Bf3Mount : BaseGameMount
             context.Add(model ? ResourceType.Model : ResourceType.Texture, path, new LiveAsset(GameFiles, fields, model, size));
             if (fields[0] == "MeshSet") meshes++; else textures++;
         }
-        RegisterBindings(context, seen);
+        RegisterBindings(context, seen, bindings);
         Log.Info($"BF3 live assets: {meshes} meshes, {textures} textures, {rejected} skipped.");
     }
 

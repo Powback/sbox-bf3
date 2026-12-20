@@ -6,6 +6,12 @@ using RimeLib.IO;
 using RimeLib.Texture.Frostbite2_0;
 using RimeLib.Texture.Frostbite2_0.Frostbite;
 
+if (args is ["install", ..])
+{
+    Environment.ExitCode = ClientInstall.Run(args);
+    return;
+}
+
 if (args is ["decode", ..])
 {
     Environment.ExitCode = await Decode.Run(args);

@@ -20,7 +20,14 @@ foreach (var line in File.ReadLines("Mount/Assets/bf3_index/catalog.txt"))
         var item = resource.FirstVariant;
         using var header = item.GetReader();
         bool model = row[0]=="MeshSet";
-        var id = model ? new MeshConverter().GetLodChunkIds(item).First(l=>l.Lod==0).ChunkId :
+        var lods = model ? new MeshConverter().GetLodChunkIds(item) : null;
+        if (model && lods.Count == 0)
+        {
+            if (!bytes.AsSpan().SequenceEqual(header.ReadBytes((int)header.Length))) throw new Exception("Inline mesh mismatch");
+            passed++;
+            continue;
+        }
+        var id = model ? lods.First(l=>l.Lod==0).ChunkId :
             new DxTexture(header).StreamingChunkId;
         if (!archive.Reader.TryGetChunk(id,out var chunk)) throw new Exception("No chunk");
         using var expected = (model ? chunk.FirstVariant : chunk.Variants.First(v=>v.GetLogicalOffset()==0)).GetReader();

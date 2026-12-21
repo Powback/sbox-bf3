@@ -16,10 +16,72 @@ public class Bf3Mount : BaseGameMount
     protected virtual BaseFileSystem Cache => FileSystem.Data;
 
     protected BaseFileSystem GameFiles;
+    readonly Dictionary<string,Landscape> landscapes = new();
+
+    public (float X,float Z,float Step,float[] Heights,byte[] Layers,byte[] Weights)[] TerrainTiles(string key)
+        => landscapes.TryGetValue(key,out var ground) ? ground.Tiles.Value : null;
+
+    public IEnumerable<int> DecorationGroups(string key)
+    {
+        if (!landscapes.TryGetValue(key,out var ground)) yield break;
+        int count = ground.Tiles.Value.Length;
+        for (int group=0; group<ground.GroupCount; group++)
+        {
+            for (int tile=count*group/ground.GroupCount; tile<count*(group+1)/ground.GroupCount; tile++)
+            {
+                if (!ground.Plants.TryGetValue(tile,out var batches) ||
+                    !batches.Any(b => b.Name.StartsWith("road/") || HasSurface(b.Name))) continue;
+                yield return group;
+                break;
+            }
+        }
+    }
     internal void Warn(string message) => Log.Warning(message);
+
+    string configuredRoot = null;
+
+    System.IO.Stream OpenArchive(string relative)
+    {
+#if BF3_CLIENT
+        if (configuredRoot != null)
+        {
+            var path = System.IO.Path.GetFullPath(relative, configuredRoot);
+            if (!path.StartsWith(configuredRoot, StringComparison.OrdinalIgnoreCase))
+                throw new System.IO.IOException("Archive outside configured game directory");
+            return System.IO.File.OpenRead(path);
+        }
+#endif
+        return GameFiles.OpenRead(relative);
+    }
+
+#if BF3_CLIENT
+    Task<string[]> indexing;
+
+    void StartIndexing()
+    {
+        var root = GameRoot;
+        indexing = Task.Run(() => ArchiveCache.Read(root, message => Log.Info(message)));
+    }
+#endif
 
     protected override void Initialize(InitializeContext context)
     {
+#if BF3_CLIENT
+        var root = Environment.GetEnvironmentVariable("BF3_GAME_DIR");
+        if (!string.IsNullOrWhiteSpace(root))
+        {
+            if (!System.IO.Path.IsPathFullyQualified(root) || !System.IO.File.Exists(System.IO.Path.Combine(root, "Data/layout.toc")))
+            {
+                context.AddError("BF3_GAME_DIR must point to a Battlefield 3 installation containing Data/layout.toc.");
+                return;
+            }
+            configuredRoot = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(root)) + System.IO.Path.DirectorySeparatorChar;
+            IsInstalled = true;
+            StartIndexing();
+            Log.Info("BF3 detected configured game directory.");
+            return;
+        }
+#endif
         if (!context.IsAppInstalled(App))
         {
             context.AddError("Battlefield 3 is not installed via Steam.");
@@ -33,7 +95,9 @@ public class Bf3Mount : BaseGameMount
         }
         IsInstalled = true;
         Log.Info("BF3 detected Steam install and Data/layout.toc.");
-#if !BF3_CLIENT
+#if BF3_CLIENT
+        StartIndexing();
+#else
         _ = PrepareCatalog();
 #endif
     }
@@ -69,25 +133,58 @@ public class Bf3Mount : BaseGameMount
         source.Log.Info($"BF3 found {total} matching records, showing up to 30.");
     }
 
-#if BF3_CLIENT
-    protected virtual string GameRoot => System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(
-        GameFiles.GetFullPath("Data/layout.toc")));
+#if !BF3_CLIENT
+    static Func<string,Action<string>,string[]> EditorIndex;
+    public bool WaitingForArchives => EditorIndex != null && !archiveCatalog;
+    bool archiveCatalog;
+    internal static Func<string,string,Action<int,string,float[],int[]>,(float,float,float,float[],byte[],byte[])[]> EditorTerrain;
+
+    readonly Dictionary<string,LevelScene> editorScenes = new();
+    readonly Dictionary<string,Transform> deploymentViews = new();
+    public bool TryDeploymentView(string key, out Transform pose) => deploymentViews.TryGetValue(key,out pose);
+    public string LayerPath(string key, int layer) => landscapes[key].PathFor(layer);
+    public (int Width,int Height,byte[] Pixels) TerrainImage(string path) => ReadGround(path,1024,true);
+
+    public Task<Action> PrepareEditable(string key) => editorScenes[key].PrepareEditable();
+    public string EditorRoot => GameRoot;
+
+    public static void SetEditorReader(Func<string,Action<string>,string[]> index,
+        Func<string,string,Action<int,string,float[],int[]>,(float,float,float,float[],byte[],byte[])[]> terrain)
+    {
+        EditorIndex = index;
+        EditorTerrain = terrain;
+    }
 #endif
+    protected virtual string GameRoot => configuredRoot ?? System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(
+        GameFiles.GetFullPath("Data/layout.toc")));
 
     protected override Task Mount(MountContext context)
     {
         try
         {
 #if BF3_CLIENT
-            var root = GameRoot;
-            var index = ArchiveCache.Read(root, message => Log.Info(message));
+            // MountContext is a ref struct. Register before returning from this call.
+            var pending = System.Threading.Interlocked.Exchange(ref indexing, null);
+            var index = pending != null ? pending.GetAwaiter().GetResult()
+                : ArchiveCache.Read(GameRoot, message => Log.Info(message));
             RegisterCatalog(context, index[0], index[1]);
 #else
-            var files = CatalogFiles;
-            const string bindings = "bf3_index/bindings.txt";
-            if (files?.FileExists(CatalogPath) == true)
-                RegisterCatalog(context, files.ReadAllText(CatalogPath), files.FileExists(bindings) ? files.ReadAllText(bindings) : "");
-            else Log.Warning("Missing local BF3 index. Run the catalog command from the project root.");
+            if (EditorIndex != null)
+            {
+                var root = GameRoot;
+                var read = EditorIndex;
+                var index = read(root, message => Log.Info(message));
+                RegisterCatalog(context,index[0],index[1]);
+                archiveCatalog=true;
+            }
+            else
+            {
+                var files = CatalogFiles;
+                const string bindings = "bf3_index/bindings.txt";
+                if (files?.FileExists(CatalogPath) == true)
+                    RegisterCatalog(context, files.ReadAllText(CatalogPath), files.FileExists(bindings) ? files.ReadAllText(bindings) : "");
+                else Log.Warning("Missing local BF3 index. Run the catalog command from the project root.");
+            }
 #endif
         }
         catch (Exception ex) { Log.Warning($"BF3 catalog unavailable: {ex.Message}"); }
@@ -104,13 +201,27 @@ public class Bf3Mount : BaseGameMount
     readonly Dictionary<string,float> roughness = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string,Texture> normalTextures = new(StringComparer.OrdinalIgnoreCase);
 
-    internal (int Width,int Height,byte[] Pixels) ReadSurface(string path, int limit)
+    internal (int Width,int Height,byte[] Pixels) ReadGround(string path,int limit,bool sourceNormals=false)
+    {
+        var image = ReadSurface(path,limit,sourceNormals);
+        if (image.Pixels != null && path.Contains("asphalt") && !path.EndsWith("_n"))
+        {
+            var folder = path[..(path.LastIndexOf('/')+1)];
+            var ribbon = surfaceRows.Keys.FirstOrDefault(p => p.StartsWith(folder) && p.Contains("_road_")
+                && p.EndsWith("_d") && !p.Contains("dirt") && p != path);
+            var road = ribbon == null ? default : ReadSurface(ribbon,limit);
+            SurfacePixels.Asphalt(image.Pixels,image.Width,road.Pixels,road.Width);
+        }
+        return image;
+    }
+
+    internal (int Width,int Height,byte[] Pixels) ReadSurface(string path, int limit, bool sourceNormals = false)
     {
         if (!surfaceRows.TryGetValue(path,out var row)) return default;
         var info = row[7].Split(',');
         int w = int.Parse(info[0]), h = int.Parse(info[1]), levels = int.Parse(info[2]);
         if (w is < 1 or > 16384 || h is < 1 or > 16384 || levels > 15) return default;
-        using var stream = GameFiles.OpenRead(row[3]);
+        using var stream = OpenArchive(row[3]);
         var bytes = Chunk.Read(stream,long.Parse(row[4]),int.Parse(row[5]),bool.Parse(row[6]));
         int offset = 0;
         int Size() => ((w+3)/4)*((h+3)/4)*(info[3] is "DXT1" or "NormalDXT1" ? 8 : 16);
@@ -121,7 +232,7 @@ public class Bf3Mount : BaseGameMount
             h = Math.Max(1,h/2);
         }
         if (Math.Max(w,h) > limit) return default;
-        return (w,h,SurfacePixels.Decode(bytes.AsSpan(offset,Size()),w,h,info[3]));
+        return (w,h,SurfacePixels.Decode(bytes.AsSpan(offset,Size()),w,h,info[3],sourceNormals));
     }
 
     internal static Texture Mipped(int w, int h, byte[] pixels)
@@ -165,7 +276,7 @@ public class Bf3Mount : BaseGameMount
 
     internal bool HasSurface(string name) => colors.ContainsKey(name + "/0");
 
-    internal Material Surface(string name, string slot, string variant = null)
+    internal Material Surface(string name, string slot, string variant = null, bool foliage = false)
     {
         string key = name + "/" + slot;
         string path = null;
@@ -193,10 +304,10 @@ public class Bf3Mount : BaseGameMount
                     }
                     if (roughness.TryGetValue(key,out var value))
                         material.Set("g_flRoughnessScaleFactor", (float)(Math.Log(value)/Math.Log(190.0/255)));
-                    if (path.EndsWith("/chickenwire_d") || ((path.Contains("/vegetation/") || path.Contains("/meshscatteringtypes/") ||
-                        path.Contains("/undergrowth/") || path.Contains("/mp_007_tree")) &&
+                    if (path.EndsWith("/chickenwire_d") || path.Contains("/tree_") || path.Contains("backdroptrees") || ((path.Contains("/vegetation/") || path.Contains("/meshscatteringtypes/") ||
+                        path.Contains("/undergrowth/") || foliage || path.Contains("_tree")) &&
                         (path.Contains("atlas") || path.Contains("grass") || path.Contains("plant") ||
-                         path.Contains("flower") || path.Contains("billboardtree"))))
+                         path.Contains("flower") || path.Contains("billboardtree") || (foliage && path.Contains("leaf")))))
                     {
                         material.SetFeature("F_ALPHA_TEST", 1);
                         material.SetFeature("F_RENDER_BACKFACES", 1);
@@ -248,11 +359,35 @@ public class Bf3Mount : BaseGameMount
         tiling.Clear();
         props.Clear();
         var groups = new Dictionary<string,List<Placement>>();
+#if !BF3_CLIENT
+        editorScenes.Clear();
+        deploymentViews.Clear();
+#endif
+        landscapes.Clear();
         var scenes = new Dictionary<string,List<Placement>>();
-        var starts = new Dictionary<string,List<Transform>>();
+        var tdmLayouts = new Dictionary<string,string>();
+        var levels = new Dictionary<string,(string Title,bool Terrain)>();
+        var layers = new Dictionary<string,List<Subworld>>();
+        var starts = new Dictionary<string,List<(Transform Pose,int Team,int Layer)>>();
+        var lights = new Dictionary<string,List<LevelLight>>();
+        var objectives = new Dictionary<string,List<(Transform Pose,int Layer)>>();
         var aliases = new Dictionary<string,string>();
         var variants = new HashSet<string>();
+        var roadColors = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        var water = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var palettes = new Dictionary<string,Dictionary<int,string>>(StringComparer.OrdinalIgnoreCase);
         var rows = bindings.Split('\n');
+        // Bindings are sorted lexically. Resolve parents in numeric order
+        // before reading any geometry, light, or spawn referencing them.
+        foreach (var f in rows.Where(r=>r.StartsWith("subworld\t",StringComparison.Ordinal))
+            .Select(r=>r.TrimEnd('\r').Split('\t')).Where(f=>f.Length==6)
+            .OrderBy(f=>int.TryParse(f[2],out var id) ? id : 0))
+        {
+            if (!layers.TryGetValue(f[1],out var groupsForLevel)) layers[f[1]]=groupsForLevel=new();
+            if (int.TryParse(f[2],out var id) && id==groupsForLevel.Count+1 &&
+                int.TryParse(f[3],out var parent) && parent>=0 && parent<id)
+                groupsForLevel.Add(new(f[5],parent,f[4]=="1"));
+        }
         foreach (var line in rows)
         {
             if (!line.StartsWith("variant\t") && !line.StartsWith("normal\t") && !line.StartsWith("roughness\t") &&
@@ -301,14 +436,45 @@ public class Bf3Mount : BaseGameMount
         foreach (var line in rows)
         {
             var f = line.TrimEnd('\r').Split('\t');
-            if (f.Length == 4 && (f[0] is "color" or "shader" or "fallback") && (seen.Contains("models/" + f[1]) || f[1].Contains("/meshscatteringtypes/")) && seen.Contains("textures/" + f[3]))
+            if (f.Length == 4 && (f[0] is "color" or "shader" or "fallback") && seen.Contains("textures/" + f[3]))
                 colors[f[1] + "/" + f[2]] = f[3];
             if (f.Length < 3 || f[1].Split('/').Any(s => s is "" or "." or "..") ||
                 f[1].Any(c => char.IsControl(c) || ":*?<>|\\".Contains(c))) continue;
+            if (f[0]=="road" && surfaceRows.ContainsKey(f[2])) roadColors[f[1]]=f[2];
+            if (f[0]=="water") water.Add(f[1]);
+            if (f[0]=="ground" && f.Length == 4 && byte.TryParse(f[2],out var layer) && surfaceRows.ContainsKey(f[3]))
+            {
+                if (!palettes.TryGetValue(f[1],out var palette)) palettes[f[1]]=palette=new();
+                palette[layer]=f[3];
+            }
+            if (f[0]=="layout" && f.Length==4 && f[3]=="tdm") tdmLayouts[f[1]]=f[2];
+            if (f[0]=="level" && f.Length == 4) levels[f[1]] = (f[2], f[3] == "1");
+#if !BF3_CLIENT
+            if (f[0]=="camera" && Placement.TryRead("",f[2],out var camera))
+                deploymentViews.TryAdd(f[1],camera.Pose);
+#endif
+            int subworldId=0;
+            if (f[0] is "scene" or "spawn" or "objective" or "light" && f[^1].StartsWith("@"))
+            {
+                if (!int.TryParse(f[^1][1..],out subworldId) || subworldId<=0 ||
+                    !layers.TryGetValue(f[1],out var roots) || subworldId>roots.Count) continue;
+                f=f[..^1];
+            }
+            if (f.Length==4 && f[0]=="light" && LevelLight.TryRead(f[2],f[3],out var source))
+            {
+                if (!lights.TryGetValue(f[1],out var fixtures)) lights[f[1]]=fixtures=new();
+                fixtures.Add(source with { Layer=subworldId });
+                continue;
+            }
+            if (f[0]=="objective" && Placement.TryRead("",f[2],out var goal))
+            {
+                if (!objectives.TryGetValue(f[1],out var listOfGoals)) objectives[f[1]]=listOfGoals=new();
+                listOfGoals.Add((goal.Pose,subworldId));
+            }
             if (f[0]=="spawn" && Placement.TryRead("",f[2],out var point))
             {
                 if (!starts.TryGetValue(f[1],out var spawnList)) starts[f[1]]=spawnList=new();
-                spawnList.Add(point.Pose);
+                spawnList.Add((point.Pose,f.Length>3 && int.TryParse(f[3],out int team) ? team : 0,subworldId));
             }
             if (!models.ContainsKey(f[2])) continue;
             if (f[0]=="prop") RegisterPrefab(context,f[1],f[2],null);
@@ -324,33 +490,69 @@ public class Bf3Mount : BaseGameMount
             }
             var collection=f[0]=="scene" ? scenes : groups;
             if (!collection.TryGetValue(f[1],out var list)) collection[f[1]]=list=new();
-            list.Add(placement);
+            list.Add(placement with { Layer=subworldId });
         }
         foreach (var group in groups)
             RegisterPrefab(context,group.Key,group.Value[0].ModelName,group.Value);
         var worldModels=new HashSet<string>();
         foreach (var scene in scenes)
         {
-            if (!starts.TryGetValue(scene.Key,out var points)) continue;
+            var (title,terrain) = levels.GetValueOrDefault(scene.Key,(scene.Key,false));
+            var subworlds=layers.GetValueOrDefault(scene.Key);
+            bool InitiallyActive(int id)
+            {
+                while (id>0)
+                {
+                    var group=subworlds[id-1];
+                    if (!group.AutoLoad) return false;
+                    id=group.Parent;
+                }
+                return true;
+            }
+            if (!starts.TryGetValue(scene.Key,out var points)) points=new();
+            if (!points.Any(p=>InitiallyActive(p.Layer)))
+            {
+                // Campaign maps may have no multiplayer spawn entities. Start above a central placement.
+                var visible=scene.Value.Where(p=>InitiallyActive(p.Layer)).ToList();
+                if (visible.Count==0) visible=scene.Value;
+                var center = visible.Aggregate(Vector3.Zero,(sum,p) => sum + p.Pose.Position) / visible.Count;
+                var nearest = visible.OrderBy(p => (p.Pose.Position-center).LengthSquared).First();
+                points.Add((new Transform(nearest.Pose.Position + Vector3.Up * 128,Rotation.Identity),0,0));
+            }
             foreach (var part in scene.Value)
             {
                 if (!worldModels.Add(part.ModelName)) continue;
                 var row=models[aliases.TryGetValue(part.ModelName, out var original) ? original : part.ModelName];
-                context.Add(ResourceType.Model,"world/"+part.ModelName,new LiveAsset(GameFiles,row,true,long.Parse(row[1]),true,original == null ? null : part.ModelName));
+                context.Add(ResourceType.Model,"world/"+part.ModelName,new LiveAsset(OpenArchive,row,true,long.Parse(row[1]),true,original == null ? null : part.ModelName));
             }
-            bool terrain=scene.Key=="mp_007";
-#if BF3_CLIENT
-            if (terrain)
-            {
-                var ground=new Landscape(GameRoot,scene.Key);
-                for (int i=0;i<Landscape.Groups;i++)
-                    context.Add(ResourceType.Model,$"terrain/{scene.Key}/{i}",new GroundModel(ground,i));
-            }
-#else
-            if (terrain) continue;
+#if !BF3_CLIENT
+            terrain &= EditorTerrain != null;
 #endif
-            context.Add(ResourceType.Scene,"maps/"+scene.Key,new LevelScene(scene.Key,scene.Value,points));
-            Log.Info($"BF3 {scene.Key} registered {scene.Value.Count} placements and {points.Count} spawn points.");
+            Landscape ground = null;
+            var tdm=tdmLayouts.TryGetValue(scene.Key,out var baseKey);
+            var terrainKey=tdm ? baseKey : scene.Key;
+            bool hasWater = water.Contains(terrainKey);
+#if !BF3_CLIENT
+            hasWater &= EditorTerrain != null;
+#endif
+            if (terrain || hasWater)
+            {
+                palettes.TryGetValue(terrainKey,out var palette);
+                ground = new Landscape(GameRoot,terrainKey,roadColors,palette);
+                landscapes[scene.Key] = ground;
+                if (hasWater) context.Add(ResourceType.Model,$"water/{scene.Key}",new WaterModel(ground));
+                for (int i=0;terrain && i<Landscape.Groups;i++)
+                {
+                    context.Add(ResourceType.Model,$"terrain/{scene.Key}/{i}",new GroundModel(ground,i));
+                    context.Add(ResourceType.Model,$"decorations/{scene.Key}/{i}",new GroundModel(ground,i,true));
+                }
+            }
+            var level = new LevelScene(scene.Key,scene.Value,points,title,ground,hasWater,objectives.GetValueOrDefault(scene.Key),lights.GetValueOrDefault(scene.Key),layers.GetValueOrDefault(scene.Key),tdm);
+#if !BF3_CLIENT
+            editorScenes[scene.Key] = level;
+#endif
+            context.Add(ResourceType.Scene,"maps/"+scene.Key,level);
+            Log.Info($"BF3 {scene.Key} registered {scene.Value.Count} placements and {points.Count} spawn points, terrain={terrain}.");
         }
         Log.Info($"BF3 registered {colors.Count} color bindings and {props.Count} prefabs in Q > Entities > Games > Battlefield 3.");
     }
@@ -388,7 +590,7 @@ public class Bf3Mount : BaseGameMount
             if (!LiveAsset.Supports(fields, model)) { rejected++; continue; }
             if (!seen.Add(path)) { rejected++; continue; }
             if (model) models.Add(fields[2],fields);
-            context.Add(model ? ResourceType.Model : ResourceType.Texture, path, new LiveAsset(GameFiles, fields, model, size));
+            context.Add(model ? ResourceType.Model : ResourceType.Texture, path, new LiveAsset(OpenArchive, fields, model, size));
             if (fields[0] == "MeshSet") meshes++; else textures++;
         }
         RegisterBindings(context, seen, bindings, models);

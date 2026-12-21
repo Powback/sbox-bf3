@@ -1,0 +1,14 @@
+{
+  "AlbedoImage": "materials/bf3/grass.png",
+  "RoughnessImage": "materials/bf3/rough.png",
+  "NormalImage": "materials/bf3/normal.png",
+  "HeightImage": "materials/bf3/relief.png",
+  "AOImage": "materials/bf3/ao.png",
+  "UVScale": 4,
+  "Metalness": 0,
+  "NormalStrength": 1,
+  "HeightBlendStrength": 1,
+  "DisplacementScale": 0,
+  "NoTiling": false,
+  "__version": 0
+}

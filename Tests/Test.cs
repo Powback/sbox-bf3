@@ -32,11 +32,19 @@ class Test
 
     static void CheckClient()
     {
+        var asphalt = new byte[] { 130, 102, 9, 255 };
+        Bf3.SurfacePixels.Asphalt(asphalt);
+        if (asphalt[0] != asphalt[1] || asphalt[2] < asphalt[0]) throw new Exception("Asphalt mask");
+        var packed = new byte[]{70,80,240,255};
+        Bf3.SurfacePixels.Asphalt(packed,1,new byte[]{93,92,91,255},1);
+        if (packed[2] > packed[0] || packed[0] < 80) throw new Exception("Packed asphalt road tint");
         var bc5 = new byte[16];
         bc5[0] = bc5[8] = 128;
         var flat = Bf3.SurfacePixels.Decode(bc5,4,4,"NormalDXN");
         if (Math.Abs(flat[0]-128)>2 || flat[1]!=128 || flat[2]!=190 || flat[3]!=255)
             throw new Exception("BC5 flat normal");
+        var xyz = Bf3.SurfacePixels.Decode(bc5,4,4,"NormalDXN",true);
+        if (xyz[0]!=128 || xyz[1]!=128 || xyz[2]!=255 || xyz[3]!=255) throw new Exception("BC5 terrain source normal");
         var bc1 = Bf3.SurfacePixels.Decode(new byte[] { 0,248,0,0,0,0,0,0 },2,1,"DXT1");
         if (bc1.Length!=8 || bc1[0]!=255 || bc1[1]!=0 || bc1[2]!=0 ||
             Bf3.SurfacePixels.Mips(2,1,bc1).Last()[0]!=255) throw new Exception("BC1 red mip");
@@ -67,15 +75,18 @@ class Test
             var type = typeof(Bf3.Bf3Mount).Assembly.GetType("Bf3.ScannerContext",true);
             var read = type.GetMethod("Terrain").CreateDelegate<Func<string,string,Action<int,string,float[],int[]>,(float X,float Z,float Step,float[] Heights,byte[] Layers, byte[] Weights)[]>>();
             string root = Path.GetDirectoryName(Path.GetDirectoryName(Environment.GetEnvironmentVariable("BF3_TOC")));
-            int batches = 0, triangles = 0, roads = 0, trees = 0;
+            int batches = 0, triangles = 0, roads = 0, trees = 0, water = 0;
             var tiles = read(root,"mp_007",(tile,name,v,idx) =>
             {
                 if (tile < 0 || v.Length % 5 != 0 || v.Any(f => !float.IsFinite(f)) || idx.Any(i => i < 0 || i >= v.Length / 5))
                     throw new Exception($"Invalid scatter mesh {name}");
+                if (name=="water") { water += idx.Length/3; return; }
                 if (name.StartsWith("road/")) { roads += idx.Length/3; return; }
                 if (name.Contains("billboardtree")) trees += idx.Length/12;
                 batches++; triangles += idx.Length / 3;
             });
+            if (water == 0) throw new Exception("Missing water");
+            Console.WriteLine($"PASS {water} water triangles");
             if (roads == 0 || trees == 0) throw new Exception("Missing roads or trees");
             Console.WriteLine($"PASS {roads} road triangles and {trees} distant trees");
             if (batches == 0 || triangles == 0) throw new Exception("No scatter geometry");
@@ -87,10 +98,11 @@ class Test
             if (Math.Abs(area - 8192d*8192d) > 1) throw new Exception($"Terrain covers {area} square metres");
             foreach (var tile in tiles)
             {
-                for (int i=0; i<tile.Weights.Length; i+=10)
+                int channels = tile.Weights.Length / tile.Layers.Length;
+                for (int i=0; i<tile.Weights.Length; i+=channels)
                 {
                     int total = 0;
-                    for (int k=0;k<10;k++) total += tile.Weights[i+k];
+                    for (int k=0;k<channels;k++) total += tile.Weights[i+k];
                     if (total != 255) throw new Exception("Terrain layer weights");
                 }
                 int n = (int)Math.Sqrt(tile.Layers.Length);

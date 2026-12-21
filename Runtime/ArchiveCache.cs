@@ -38,7 +38,7 @@ static class ArchiveCache
             if (string.IsNullOrEmpty(local)) throw new IOException("Local application data is unavailable");
             path = Path.Combine(local,"sbox","BF3","archives.cache");
             stamp = Stamp(root);
-            if (File.Exists(path) && new FileInfo(path).Length is > 130 and < 67108864)
+            if (File.Exists(path) && new FileInfo(path).Length is > 130 and < 134217728)
             {
                 var bytes = File.ReadAllBytes(path);
                 if (Encoding.ASCII.GetString(bytes,0,64) == stamp &&

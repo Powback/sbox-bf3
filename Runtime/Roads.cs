@@ -12,9 +12,10 @@ static class Roads
         (float X,float Z,float Step,float[] Heights,byte[] Layers,byte[] Weights)[] tiles,
         Action<int,string,float[],int[]> emit)
     {
-        var name = $"levels/{key}/{key}/layer4_roads";
-        if (!reader.TryGetPartition(name,out var part)) return;
-        var db = new PartitionConverter().FromPartitionObject(name,part.FirstVariant);
+        var converter = new PartitionConverter();
+        var layers = reader.GetPartitions().Where(p => p.Key.StartsWith($"levels/{key}/") &&
+            p.Key.Split('/').Last().Contains("road")).ToArray();
+        if (layers.Length == 0) return;
         var lookup = new Dictionary<(int,int),int>();
         for (int i=0; i<tiles.Length; i++)
         {
@@ -41,7 +42,8 @@ static class Roads
         }
 
         int count=0;
-        foreach (var road in db.Instances.OfType<fb.RoadData>())
+        foreach (var (name,part) in layers)
+        foreach (var road in converter.FromPartitionObject(name,part.FirstVariant).Instances.OfType<fb.RoadData>())
         {
             if (road.Points.Count<2 || road.RibbonPoints.Count==0 ||
                 !reader.TryGetPartitionByGuid(road.Shader2d.PartitionGuid,out var shader,out _)) continue;
@@ -105,7 +107,7 @@ static class Roads
                     }
                 }
                 if (!valid || indices.Count==0) continue;
-                emit(tile,"road/"+path,vertices.ToArray(),indices.ToArray());
+                emit(tile,"road/"+shader,vertices.ToArray(),indices.ToArray());
                 drawn=true;
             }
             if (drawn) count++;

@@ -4,6 +4,53 @@ using RimeLib.Frostbite.Core;
 
 static class Bindings
 {
+    // BF3 compiles a shader per layer combination. A texture that appears when
+    // one layer is added is better evidence than an input shared by every pass.
+    static void TerrainBindings(IEngineMounter reader, List<string> lines, Dictionary<string,HashSet<string>> shaders)
+    {
+        // DLC shader folders can use a different name from the level superbundle.
+        var keys = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name,res) in reader.GetResources().Where(r => r.Key.EndsWith(".streamingtree")))
+        {
+            var bundle = res.FirstVariant.GetContainedSuperbundle().Split('/');
+            var folder = name.Split('/');
+            if (bundle.Length >= 3 && folder.Length >= 2) keys[folder[1]]=bundle[2].ToLowerInvariant();
+        }
+        foreach (var group in shaders.Where(p => p.Key.StartsWith("levels/",StringComparison.OrdinalIgnoreCase)
+            && (p.Key.Contains("__2d__") || p.Key.Contains("__3d__"))).GroupBy(p => p.Key.Split('/')[1].ToLowerInvariant()))
+        {
+            if (!keys.TryGetValue(group.Key,out var key)) continue;
+            // Wet terrain shaders may bind a packed puddle mask with a diffuse
+            // suffix. Recover the base color from the paired normal in that pass.
+            var inputs = group.SelectMany(p=>p.Value).ToHashSet(StringComparer.Ordinal);
+            string[] Colors(HashSet<string> textures)
+            {
+                var colors = textures.Where(v => (v.EndsWith("_d") || v.EndsWith("_c") || v.Contains("_d_xp"))
+                    && !v.Contains("noise") && !v.Contains("distance_") && !v.Contains("puddle")).ToArray();
+                if (colors.Length>0 || !textures.Any(v=>v.Contains("puddle"))) return colors;
+                return textures.Where(v=>v.EndsWith("_n"))
+                    .SelectMany(v=>new[]{v[..^1]+"c",v[..^1]+"d"}).Where(inputs.Contains).Distinct().ToArray();
+            }
+            var draws = group.Select(p => (
+                Layers: System.Text.RegularExpressions.Regex.Matches(p.Key, @"_(\d+)M[VD]").Select(m => int.Parse(m.Groups[1].Value)).ToArray(),
+                Colors: Colors(p.Value)
+            )).Where(d => d.Layers.Length > 0 && d.Colors.Length > 0).ToArray();
+            foreach (var layer in draws.SelectMany(d => d.Layers).Distinct())
+            {
+                var with = draws.Where(d => d.Layers.Contains(layer)).ToArray();
+                var without = draws.Except(with).ToArray();
+                double Score(string path) =>
+                    with.Count(d => d.Colors.Contains(path))/(double)with.Length -
+                    without.Count(d => d.Colors.Contains(path))/(double)Math.Max(1,without.Length) +
+                    (with.Any(d => d.Layers.Length == 1 && d.Colors.Length == 1 && d.Colors[0] == path) ? 2 : 0);
+                var color = with.SelectMany(d => d.Colors).Distinct().OrderByDescending(Score)
+                    .ThenBy(p => p,StringComparer.Ordinal).First();
+                if (layer == 0 || Score(color) > 0.05)
+                    lines.Add($"ground\t{key}\t{layer}\t{color}");
+            }
+        }
+    }
+
     static int Rank(string name) => name.ToLowerInvariant() switch
     {
         "diffuse" => 0,
@@ -249,6 +296,35 @@ static class Bindings
         }
         foreach (var (name,mesh) in props)
             if (meshes.TryGetValue(mesh,out var model)) lines.Add($"prop\t{name}\t{model}");
+        foreach (var (name,resource) in reader.GetResources().Where(r => r.Key.EndsWith(".water.mesh")))
+        {
+            var bundle = resource.FirstVariant.GetContainedSuperbundle().Split('/');
+            if (bundle.Length >= 3 && bundle[1].Equals("levels",StringComparison.OrdinalIgnoreCase))
+                lines.Add($"water\t{bundle[2].ToLowerInvariant()}\t{name}");
+        }
+        // A road ribbon carries its original shader partition. Bind the same shader
+        // on every map, including roads which reference another level's textures.
+        var roadShaders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name,part) in reader.GetPartitions().Where(p => p.Key.StartsWith("levels/") &&
+                     p.Key.Split('/').Last().Contains("road")))
+        {
+            try
+            {
+                var db = new PartitionConverter().FromPartitionObject(name,part.FirstVariant);
+                foreach (var road in db.Instances.OfType<fb.RoadData>())
+                    if (reader.TryGetPartitionByGuid(road.Shader2d.PartitionGuid,out var shader,out _))
+                        roadShaders.Add(shader);
+            }
+            catch (Exception) { errors++; }
+        }
+        foreach (string shader in roadShaders)
+        {
+            if (!shaders.TryGetValue(shader,out var candidates)) continue;
+            var color = candidates.Where(path => path.EndsWith("_d") || path.EndsWith("_c"))
+                .OrderBy(path => path,StringComparer.Ordinal).FirstOrDefault();
+            if (color != null) lines.Add($"road\t{shader}\t{color}");
+        }
+        TerrainBindings(reader,lines,shaders);
         Blueprints.Append(reader,lines,meshes);
         lines.Sort(StringComparer.Ordinal);
         Console.Error.WriteLine($"{lines.Count} bindings, {props.Count} static blueprints, {errors} errors");

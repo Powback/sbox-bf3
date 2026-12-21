@@ -1,0 +1,15 @@
+{
+  "Title": "Battlefield 3 - Alpha 0.0.1",
+  "Type": "addon",
+  "Org": "local",
+  "Ident": "bf3alpha",
+  "Schema": 1,
+  "IncludeSourceFiles": false,
+  "Resources": "scripts/*.csx",
+  "PackageReferences": [],
+  "EditorReferences": null,
+  "Mounts": ["bf3"],
+  "Metadata": {
+    "ParentPackage": "facepunch.sandbox"
+  }
+}

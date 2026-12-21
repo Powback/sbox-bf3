@@ -49,7 +49,7 @@ public static class CatalogCheck
             Log.Info($"BF3 texture check {texture?.Width}x{texture?.Height}");
         }
         catch (System.Exception ex) { Log.Warning($"BF3 asset check failed {ex}"); }
-        foreach (var kind in new[] { "models", "textures", "prefabs" })
+        foreach (var kind in new[] { "models", "textures", "prefabs", "maps" })
         {
             var first = source.Resources.FirstOrDefault(r => r.Path.StartsWith($"mount://bf3/{kind}/"));
             if (first == null) continue;

@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace Bf3;
 
-readonly record struct Placement(string ModelName, Transform Pose)
+readonly record struct Placement(string ModelName, Transform Pose, int Layer = 0)
 {
     public static bool TryRead(string model, string values, out Placement placement)
     {

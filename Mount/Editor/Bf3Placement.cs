@@ -18,13 +18,20 @@ public static class Bf3Placement
 
     // MountLocation constructs FileInfo from the mount URI. FullName can turn
     // that URI into a Windows path, so prefer the original string.
-    internal static string ModelPath(object item)
+    static string MountPath(object item)
     {
         if (item is not AssetEntry entry) return null;
         var path = entry.FileInfo.ToString().Replace('\\','/');
         var start = path.IndexOf("mount:/", StringComparison.OrdinalIgnoreCase);
         if (start < 0) return null;
         path = "mount://" + path[(start+7)..].TrimStart('/');
+        return path;
+    }
+
+    internal static string ModelPath(object item)
+    {
+        var path = MountPath(item);
+        if (path == null) return null;
         return IsProp(path) || path.StartsWith(Prefix,StringComparison.OrdinalIgnoreCase) &&
             path.EndsWith(".vmdl",StringComparison.OrdinalIgnoreCase) ? path : null;
     }
@@ -60,8 +67,20 @@ public static class Bf3Placement
         return true;
     }
 
-    static void Activate(object item)
+    static async void Activate(object item)
     {
+        var uri = MountPath(item);
+        if (uri?.StartsWith("mount://bf3/maps/",StringComparison.OrdinalIgnoreCase) == true &&
+            uri.EndsWith(".scene",StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                Log.Info($"BF3 opening {uri}");
+                await EditableMap.Open(uri);
+            }
+            catch (Exception ex) { Log.Warning($"BF3 scene {uri}: {ex.Message}"); }
+            return;
+        }
         var path = ModelPath(item);
         if (path == null) { originalActivate?.Invoke(item); return; }
         var view = SceneViewWidget.Current?.LastSelectedViewportWidget;

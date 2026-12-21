@@ -7,7 +7,7 @@ using System.Linq;
 
 namespace Bf3;
 
-sealed class LiveAsset(BaseFileSystem files, string[] row, bool model, long size, bool world = false, string variant = null) : ResourceLoader<Bf3Mount>
+sealed class LiveAsset(Func<string,Stream> open, string[] row, bool model, long size, bool world = false, string variant = null) : ResourceLoader<Bf3Mount>
 {
     public string Description => $"{row[0]}  {size} bytes  {row[2]}";
 
@@ -27,7 +27,7 @@ sealed class LiveAsset(BaseFileSystem files, string[] row, bool model, long size
     {
         try
         {
-            using var input = files.OpenRead(row[3]);
+            using var input = open(row[3]);
             var data = Chunk.Read(input, long.Parse(row[4]), int.Parse(row[5]), bool.Parse(row[6]));
             if (model) return BuildModel(data);
             var info = row[7].Split(',');
@@ -136,7 +136,10 @@ sealed class LiveAsset(BaseFileSystem files, string[] row, bool model, long size
             mesh.SetVertexRange(0,vertices.Count);
             mesh.SetIndexRange(0,indices.Count);
             builder.AddMesh(mesh);
-            if (world) builder.AddCollisionMesh(positions.AsSpan(),indices.ToArray().AsSpan());
+            // Editor viewport picks use render traces, independently of physics.
+            var faces = indices.ToArray();
+            builder.AddTraceMesh(positions.AsSpan(), faces.AsSpan());
+            if (world) builder.AddCollisionMesh(positions.AsSpan(), faces.AsSpan());
         }
         return builder.WithViewBounds(bounds).WithHullBounds(bounds).Create();
     }

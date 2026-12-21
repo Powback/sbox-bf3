@@ -1,6 +1,7 @@
 """Verify metadata joins without loading any game payloads."""
 from collections import Counter
 import hashlib
+import math
 import sys
 from pathlib import Path
 
@@ -68,7 +69,79 @@ stairs = props["props/demo/frostbitedemo/stairs_01"]
 assert bindings[stairs, "0"].endswith("/concrete_02_d")
 assert bindings[stairs, "1"].endswith("/wood_01_d")
 
+ground = {}
+levels = {}
+layouts = {}
+scenes = Counter()
+starts = Counter()
+teams = {}
+objectives = {}
+lights = Counter()
+subworlds = {}
+references = set()
+for row in read("bindings.txt"):
+    if row[0] in ("scene", "light", "spawn", "objective") and row[-1].startswith("@"):
+        references.add((row[1], int(row.pop()[1:])))
+    if row[0] == "layout":
+        assert row[3] == "tdm" and row[1] not in layouts
+        layouts[row[1]] = row[2]
+    elif row[0] == "subworld":
+        _, level, index, parent, enabled, path = row
+        assert 0 <= int(parent) < int(index) and enabled in ("0", "1") and path, row
+        assert (level, int(index)) not in subworlds, row
+        subworlds[level, int(index)] = int(parent)
+        if int(parent):
+            references.add((level, int(parent)))
+    elif row[0] == "light":
+        pose = tuple(map(float, row[2].split(",")))
+        values = tuple(map(float, row[3].split(",")))
+        assert len(pose) == 12 and all(map(math.isfinite, pose)), row
+        assert len(values) == 7 and all(math.isfinite(v) and v >= 0 for v in values), row
+        assert values[3] > 0 and values[4] > 0 and values[5] <= values[6] < 180, row
+        lights[row[1]] += 1
+    elif row[0] == "ground":
+        assert len(row) == 4 and row[3] in textures, row
+        assert 0 <= int(row[2]) < 256 and (row[1], row[2]) not in ground, row
+        ground[row[1], row[2]] = row[3]
+    elif row[0] == "level":
+        assert len(row) == 4 and row[2] and row[3] in {"0", "1"}, row
+        assert row[1] not in levels, row
+        levels[row[1]] = row[3]
+    elif row[0] == "scene" and row[2] in models:
+        scenes[row[1]] += 1
+    elif row[0] == "spawn":
+        starts[row[1]] += 1
+        if len(row) > 3:
+            teams.setdefault(row[1], set()).add(row[3])
+    elif row[0] == "objective":
+        pose = tuple(map(float, row[2].split(",")))
+        assert len(pose) == 12 and all(map(math.isfinite, pose)), row
+        points = objectives.setdefault(row[1], set())
+        assert pose[-3:] not in points, row
+        points.add(pose[-3:])
+if levels:
+    assert set(levels) == set(scenes), set(levels) ^ set(scenes)
+    assert not references.difference(subworlds), references.difference(subworlds)
+    assert set(lights) <= set(levels)
+    if cached:
+        assert lights, "missing authored lights"
+    print(f"{sum(lights.values())} local lights in {len(lights)} maps, {len(subworlds)} controlled subworlds")
+    assert set(starts) <= set(levels)
+    assert set(objectives) <= set(levels)
+    playable = [key for key in objectives if {"1", "2"} <= teams.get(key, set())]
+    print(f"{len(playable)} layouts with objectives and both team spawns")
+    print(f"{len(levels)} scenes, {sum(t == '1' for t in levels.values())} with terrain, {len(starts)} with authored spawns")
+
 if cached:
+    assert {key for key, layer in ground} == {layouts.get(key,key) for key, terrain in levels.items() if terrain == "1"}
+    for key, base in layouts.items():
+        assert levels[key] == levels[base] and key not in objectives
+    print(f"{len(layouts)} TDM layouts, {sum(starts[key]>0 for key in layouts)} with spawns")
+    assert not any("puddle" in name for name in ground.values())
+    if "mp_001" in levels:
+        assert ground["mp_001", "0"].endswith("/asphalt_01_d")
+        assert ground["mp_001", "5"].endswith("/rubble_01_d")
+    print(f"{len(ground)} terrain layer bindings")
     caspian = []
     variants = set()
     for row in read("bindings.txt"):

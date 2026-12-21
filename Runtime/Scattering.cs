@@ -49,18 +49,17 @@ static class Scattering
         return new(name, rule, vertices, indices);
     }
 
-    public static void Build(IEngineMounter reader, string key,
+    public static void Build(IEngineMounter reader, string terrain,
         (float X, float Z, float Step, float[] Heights, byte[] Layers, byte[] Weights)[] tiles,
         Action<int,string,float[],int[]> emit)
     {
-        if (!reader.TryGetResource($"levels/{key}/terrain/{key}.visual", out var visual) ||
+        if (!reader.TryGetResource(terrain + ".visual", out var visual) ||
             !new VisualTerrainReader().ReadVisualTerrain(visual.FirstVariant,reader,out var info)) return;
         var plants = new List<Plant>();
         foreach (var rule in info.Scattering)
         {
             var name = rule.MeshName.ToLowerInvariant();
-            if (!name.Contains("/meshscatteringtypes/") || name.Contains("earth01rocks") ||
-                !reader.TryGetResource(name, out var mesh) || !(rule.Density > 0)) continue;
+            if (!(rule.Density > 0) || !float.IsFinite(rule.Density) || !reader.TryGetResource(name, out var mesh)) continue;
             try
             {
                 var plant = Read(name,rule,mesh.FirstVariant);
@@ -68,42 +67,88 @@ static class Scattering
             }
             catch (Exception ex) { Console.Error.WriteLine($"BF3 scatter {name}: {ex.Message}"); }
         }
-        // Fixed-density approximation for a static map. Cap the geometry per tile
-        // instead of reproducing Frostbite's view-dependent streaming.
+        // Keep billboard stands separate so high-density ground cover cannot
+        // consume the entire static geometry budget on a mixed layer.
+        var groups = plants.GroupBy(p => (p.Rule.Layer, p.Rule.BillboardingEnable))
+            .OrderByDescending(g => g.Key.BillboardingEnable).ToArray();
+        // Limit total geometry on levels with many high-resolution tiles.
+        int Budget(float step) => step <= 1 ? 26000 : step <= 2 ? 8500 : 3500;
+        float fractionAvailable = Math.Min(1f, 2_000_000f / tiles.Sum(t => Budget(t.Step)));
         for (int tile = 0; tile < tiles.Length; tile++)
         {
             var (x,z,step,h,layers,weights) = tiles[tile];
             int n = (int)Math.Sqrt(layers.Length);
             var random = new Random(7531 + tile);
-            foreach (var group in plants.GroupBy(p => p.Rule.Layer))
+            var cumulative = new int[layers.Length];
+            int remaining = (int)(Budget(step) * fractionAvailable);
+            if (groups.Any(g => g.Key.BillboardingEnable)) remaining = Math.Max(remaining, 2560);
+            foreach (var group in groups)
             {
-                float density = group.Sum(p => p.Rule.Density);
-                if ((uint)group.Key >= 10) continue;
-                // Include partially painted woodland at the edge of the forest.
-                var cells = Enumerable.Range(0,layers.Length).Where(i => layers[i] == group.Key ||
-                    (group.Key == 9 && weights[i*10+9] >= 64)).ToArray();
-                if (cells.Length == 0) continue;
-                int cap = group.Key == 9 ? 512 : step <= 1 ? 480 : step <= 2 ? 96 : 0;
-                int count = (int)Math.Min(cap, cells.Length * step * step * density);
+                var (layer,billboard) = group.Key;
+                int stride = weights.Length / layers.Length;
+                if ((uint)layer >= stride || remaining == 0) continue;
+                int cap = billboard ? 640 : step <= 1 ? 800 : step <= 2 ? 240 : 48;
+                // Compress density differences when capping. Preserve sparse
+                // shrubs among flowers without exceeding their authored count.
+                float share = group.Sum(p => MathF.Sqrt(p.Rule.Density));
+                int budget = billboard ? Math.Min(remaining, 2560) : remaining;
                 foreach (var plant in group)
                 {
                     var rule = plant.Rule;
-                    int amount = (int)(count * rule.Density / density + random.NextSingle());
+                    // Each rule remaps the painted mask before testing density.
+                    // Equal endpoints indicate a unit range, including 0..0.
+                    float delta = rule.MaxMask - rule.MinMask;
+                    if (delta == 0) delta = 1;
+                    int total = 0;
+                    for (int i = 0; i < layers.Length; i++)
+                    {
+                        float value = (weights[i*stride+layer] - 255 * rule.MinMask) / delta;
+                        cumulative[i] = total += (int)Math.Clamp(value, 0, 255);
+                    }
+                    if (total == 0) continue;
+                    float area = total / 255f * step * step;
+                    int planes = billboard && plant.Indices.Length == 6 ? 2 : 1;
+                    int triangles = planes * plant.Indices.Length / 3;
+                    if (triangles == 0 || remaining < triangles) continue;
+                    float fraction = MathF.Sqrt(rule.Density) / share;
+                    float demand = Math.Min(area * rule.Density, fraction * Math.Min(cap, budget / triangles));
+                    int amount = Math.Min(remaining / triangles, (int)(demand + random.NextSingle()));
                     if (amount == 0) continue;
-                    var v = new List<float>();
-                    var indices = new List<int>();
+                    remaining -= amount * triangles;
+                    float baseY = 0;
+                    if (rule.GroundClampBoundingBoxEnable)
+                    {
+                        baseY = plant.Vertices[1];
+                        for (int i = 6; i < plant.Vertices.Length; i += 5)
+                            baseY = Math.Min(baseY, plant.Vertices[i]);
+                    }
+                    var v = new List<float>(plant.Vertices.Length * amount * planes);
+                    var indices = new List<int>(plant.Indices.Length * amount * planes);
                     for (int j = 0; j < amount; j++)
                     {
-                        int cell = cells[random.Next(cells.Length)], col = cell % n, row = cell / n;
+                        // Search between integer weights to skip zero-width intervals.
+                        int target = random.Next(total), lo = 0, hi = cumulative.Length - 1;
+                        while (lo < hi)
+                        {
+                            int mid = (lo + hi) / 2;
+                            if (cumulative[mid] <= target) lo = mid + 1;
+                            else hi = mid;
+                        }
+                        int col = lo % n, row = lo / n;
                         int a = row * (n+1) + col;
                         float u = random.NextSingle(), w = random.NextSingle();
                         float y = u+w <= 1 ? h[a]*(1-u-w) + h[a+1]*u + h[a+n+1]*w :
                             h[a+n+2]*(u+w-1) + h[a+1]*(1-w) + h[a+n+1]*(1-u);
-                        float scale = rule.MinScaleX + random.NextSingle() * (rule.MaxScaleX-rule.MinScaleX);
+                        float size = random.NextSingle();
+                        float scale = rule.MinScaleX + size * (rule.MaxScaleX-rule.MinScaleX);
+                        float height = rule.MinScaleY + size * (rule.MaxScaleY-rule.MinScaleY);
+                        if (!(height > 0)) height = scale;
+                        float mask = (cumulative[lo] - (lo == 0 ? 0 : cumulative[lo-1])) / 255f;
+                        scale *= mask + (1 - mask) * rule.MinMaskScaleFactorX;
+                        height *= mask + (1 - mask) * rule.MinMaskScaleFactorY;
                         var (sin,cos) = MathF.SinCos(random.NextSingle() * MathF.Tau);
                         // The game turns billboard trees towards the camera. Use crossed
                         // planes for static geometry so a grove never vanishes edge-on.
-                        int planes = group.Key == 9 && plant.Indices.Length == 6 ? 2 : 1;
                         for (int plane = 0; plane < planes; plane++)
                         {
                             if (plane == 1) (sin,cos) = (cos,-sin);
@@ -114,7 +159,7 @@ static class Scattering
                             {
                                 v.Add(z + (row+w)*step + scale*(src[i]*sin + src[i+2]*cos));
                                 v.Add(x + (col+u)*step + scale*(src[i]*cos - src[i+2]*sin));
-                                v.Add(y + scale*src[i+1]);
+                                v.Add(y + height*(src[i+1]-baseY));
                                 v.Add(src[i+3]);
                                 v.Add(src[i+4]);
                             }

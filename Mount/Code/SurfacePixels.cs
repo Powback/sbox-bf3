@@ -38,15 +38,15 @@ public static class SurfacePixels
     public static byte[] Blend(float x, float z, float step, int n, byte[] weights,
         (int Width,int Height,byte[] Pixels)[] sources,List<int> active)
     {
-        int side = n*4;
+        int side = n*4, channels = weights.Length/(n*n);
         var pixels = new byte[side*side*4];
         for (int row = 0; row < side; row++)
         for (int col = 0; col < side; col++)
         {
             float u = (float)row*n/(side-1), v = (float)col*n/(side-1);
             float a = Math.Clamp(u-0.5f,0,n-1), b = Math.Clamp(v-0.5f,0,n-1);
-            int at = ((int)b*n + (int)a)*10;
-            int right = a >= n-1 ? 0 : 10, down = b >= n-1 ? 0 : n*10;
+            int at = ((int)b*n + (int)a)*channels;
+            int right = a >= n-1 ? 0 : channels, down = b >= n-1 ? 0 : n*channels;
             a -= (int)a;
             b -= (int)b;
             float s = (z+v*step)/6, t = (x+u*step)/6;
@@ -92,7 +92,34 @@ public static class SurfacePixels
         return result;
     }
 
-    public static byte[] Decode(ReadOnlySpan<byte> data, int width, int height, string format)
+    // Some asphalt shaders store independent detail and wear masks in RGB.
+    // Detect both yellow masks and blue packed surfaces. Use the center of the road ribbon for color.
+    public static void Asphalt(byte[] pixels, int width=0, byte[] road = null, int roadWidth = 0)
+    {
+        long green=0, blue=0;
+        for (int i=0;i<pixels.Length;i+=4) { green+=pixels[i+1]; blue+=pixels[i+2]; }
+        if (blue*3 >= green && blue < green*2) return;
+        int roadHeight = roadWidth > 0 ? road.Length/(roadWidth*4) : 0;
+        for (int i=0;i<pixels.Length;i+=4)
+        {
+            int shade = (pixels[i]+2*pixels[i+1])/4;
+            if (roadHeight > 0)
+            {
+                // Keep the source cracks and avoid sampling the dirt shoulder.
+                int x = roadWidth/2 + (i/4%width)%Math.Max(1,roadWidth/4);
+                int y = (i/4/width)%roadHeight;
+                int at = (x+y*roadWidth)*4;
+                float detail = Math.Clamp(shade/(blue>green ? 57f : 78f),0.35f,1.3f);
+                for (int k=0;k<3;k++) pixels[i+k]=(byte)Math.Min(255,road[at+k]*detail);
+                continue;
+            }
+            pixels[i]=(byte)shade;
+            pixels[i+1]=(byte)shade;
+            pixels[i+2]=(byte)(shade+3);
+        }
+    }
+
+    public static byte[] Decode(ReadOnlySpan<byte> data, int width, int height, string format, bool sourceNormals = false)
     {
         bool bc5 = format == "NormalDXN";
         bool normal = bc5 || format == "NormalDXT1";
@@ -134,6 +161,15 @@ public static class SurfacePixels
                     float u = (bc5 ? r[(int)(red >> (3*p) & 7)] : c & 255) / 127.5f - 1;
                     float v = (bc5 ? g[(int)(green >> (3*p) & 7)] : c >> 8 & 255) / 127.5f - 1;
                     float z = MathF.Sqrt(MathF.Max(0,1-u*u-v*v));
+                    // The native terrain compiler expects XYZ, unlike standard.shader's packed RG.
+                    if (sourceNormals)
+                    {
+                        pixels[at] = (byte)MathF.Round((u+1)*127.5f);
+                        pixels[at+1] = (byte)MathF.Round((v+1)*127.5f);
+                        pixels[at+2] = (byte)MathF.Round((z+1)*127.5f);
+                        pixels[at+3] = 255;
+                        continue;
+                    }
                     float scale = 127.5f / (MathF.Abs(u)+MathF.Abs(v)+z);
                     pixels[at] = (byte)Math.Clamp(128.5f+(u+v)*scale,0,255);
                     pixels[at+1] = (byte)Math.Clamp(128.5f+(u-v)*scale,0,255);
